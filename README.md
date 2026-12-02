@@ -1,6 +1,9 @@
 # AUTO FIRE — web prototype v0.6
 
-**Put it online:** see [DEPLOY.md](DEPLOY.md). Free hosting in Johannesburg, the closest free server to Nigeria.
+## 🔥 Play now: https://autofire-naija.onrender.com
+Hosted free on Render (Frankfurt). Uploading new code to GitHub (`git push`) updates the live game automatically in a few minutes.
+
+**Moving to a server closer to Nigeria later:** see [DEPLOY.md](DEPLOY.md). Free hosting in Johannesburg, the closest free server to Nigeria.
 
 Online battle royale shooter on **Eko Island**, playable in any browser (phone or computer).
 
