@@ -1134,6 +1134,7 @@ function updateHUD(dt) {
   setText('cashTxt', '₦' + (player.cash || 0));
   setText('nadeTxt', `💣${player.nades?.frag || 0} 🔥${player.nades?.molotov || 0} ➕${player.meds || 0}`);
   $('bHeal').classList.toggle('dim', !(player.meds > 0) || player.hp >= 100);
+  if (isTouch) { setText('bHeal', `➕${player.meds || 0}`); setText('bNade', `${player.nades?.frag ? '💣' : '🔥'}${(player.nades?.frag || 0) || (player.nades?.molotov || 0)}`); setText('bPower', (player.abCd || 0) > 0 ? String(Math.ceil(player.abCd)) : '⚡'); }
   if (healT > 0) { healT -= dt; $('reviveBar').classList.remove('hidden'); $('reviveTxt').textContent = 'Drinking Agbo… 🌿'; $('reviveFill').style.width = Math.min(100, (1 - healT / 1.5) * 100) + '%'; if (healT <= 0) $('reviveBar').classList.add('hidden'); }
   nearAboki = !arena && player.alive && !myVeh ? ABOKI_SPOTS.find((a) => Math.hypot(a.x - player.pos.x, a.z - player.pos.z) < 4) : null;
   $('bShop').classList.toggle('hidden', !nearAboki);
@@ -1580,7 +1581,7 @@ touchEl.addEventListener('touchstart', (e) => {
       else if (act === 'mic') { talk(true); tState.holds.set(t.identifier, act); }
       else if (act === 'chat') toggleQC();
       else if (act === 'power') usePower();
-      else if (act === 'crouch') crouch();
+      else if (act === 'crouch') { tState.holds.set(t.identifier, act); tState.crouchHold = setTimeout(() => { tState.crouchHold = null; prone(); }, 420); }
       else if (act === 'prone') prone();
       else if (act === 'shop') openShop();
       else if (act === 'nade') throwNade(player.nades?.frag ? 'frag' : 'molotov');
@@ -1612,7 +1613,7 @@ function touchEnd(e) {
     if (tState.fireIds.delete(t.identifier) && tState.fireIds.size === 0) input.fire = false;
     if (tState.holds.has(t.identifier)) {
       const act = tState.holds.get(t.identifier); tState.holds.delete(t.identifier);
-      if (act === 'revive') stopRevive(); else if (act === 'mic') talk(false); else if (act === 'plant') plantHold(false); else input[act] = false;
+      if (act === 'revive') stopRevive(); else if (act === 'mic') talk(false); else if (act === 'plant') plantHold(false); else if (act === 'crouch') { if (tState.crouchHold) { clearTimeout(tState.crouchHold); tState.crouchHold = null; crouch(); } } else input[act] = false;
     }
   }
 }
@@ -1941,7 +1942,7 @@ const api = async (path, body) => {
 };
 function showProfile(p) {
   me = p;
-  $('profileCard').classList.toggle('hidden', !p); $('loginOpen').classList.toggle('hidden', !!p); $('nameInput').classList.toggle('hidden', !!p); $('logoutBtn').classList.toggle('hidden', !p);
+  $('profileCard').classList.toggle('hidden', !p); $('loginOpen').classList.toggle('hidden', !!p); $('nameInput').classList.toggle('hidden', !!p); $('logoutBtn').classList.toggle('hidden', !p); $('acctBtn').classList.toggle('hidden', !p);
   if (!p) return;
   $('pName').textContent = p.name; $('pLvl').textContent = p.level;
   $('pKills').textContent = p.kills; $('pWins').textContent = p.wins; $('pMatches').textContent = p.matches;
