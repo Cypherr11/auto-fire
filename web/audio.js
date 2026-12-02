@@ -3,8 +3,11 @@
 let ctx = null, master, musicBus, sfxBus, noiseBuf;
 const vol = { music: +(localStorage.getItem('af_music') ?? 0.6), sfx: +(localStorage.getItem('af_sfx') ?? 0.8) };
 
+let bgPaused = false;
+// silence everything while the tab is hidden / the app is minimised
+export function setBackground(hidden) { bgPaused = hidden; if (!ctx) return; if (hidden) ctx.suspend(); else ctx.resume(); }
 export function initAudio() {
-  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+  if (ctx) { if (ctx.state === 'suspended' && !bgPaused) ctx.resume(); return; }
   ctx = new (window.AudioContext || window.webkitAudioContext)();
   master = ctx.createGain(); master.gain.value = 0.9;
   const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;

@@ -16,7 +16,7 @@ import { HALF, WORLD, WEAPONS, WKEYS, ZONE_PHASES, CANOPY, LOCATIONS, NPC_SPOTS,
 import { Match, MODES } from '/shared/sim.js';
 import { Voice } from './voice.js';
 import { S, saveSettings, initSettings, openSettings } from './settings.js';
-import { initAudio, playShot, beep, sfx, setLoop, stopLoops, startMusic, stopMusic, duckMusic, setVolume, getVolume, toggleMute, setMusicStyle, sting } from './audio.js';
+import { initAudio, playShot, beep, sfx, setLoop, stopLoops, startMusic, stopMusic, duckMusic, setVolume, getVolume, toggleMute, setMusicStyle, sting, setBackground } from './audio.js';
 
 // ================================================================ helpers / settings
 const $ = (id) => document.getElementById(id);
@@ -2289,6 +2289,17 @@ function openArmory() {
   el.classList.remove('hidden');
 }
 $('armoryBtn').addEventListener('click', openArmory);
+
+// ================================================================ no sound when the tab is hidden or the app is minimised
+function onVisibility() {
+  const hidden = document.hidden;
+  setBackground(hidden);
+  if (voice) voice.setMuted(hidden);
+  if (hidden && 'speechSynthesis' in window) speechSynthesis.cancel();
+}
+document.addEventListener('visibilitychange', onVisibility);
+addEventListener('pagehide', () => setBackground(true));
+addEventListener('pageshow', () => { if (!document.hidden) setBackground(false); });
 
 // ================================================================ main loop
 let last = performance.now();

@@ -4,6 +4,7 @@
 const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
 
 export class Voice {
+  setMuted(m) { for (const p of this.peers.values()) if (p.audio) p.audio.muted = m; }
   constructor(send, myId) {
     this.send = send; this.myId = myId;
     this.peers = new Map(); // id -> { pc, audio, analyser }
