@@ -447,3 +447,9 @@ body.touch #weapon { pointer-events: auto; cursor: pointer; }
 
 #touch .ic-crouch.on { border-color: #3ddc84; color: #3ddc84; background: radial-gradient(circle at 50% 35%, rgba(61,220,132,.45), rgba(10,40,24,.6)); }
 #touch .ic-crouch svg { width: 54%; height: 54%; stroke-width: 2.4; }
+
+/* ---------- v1.2: ranked, kill cam ---------- */
+.prank { display: block; color: #9fe0bd; font-size: 10px; letter-spacing: 1px; font-weight: 800; }
+.board .it small { width: 30px; color: #9ab; } .board .it span { font-weight: 800; color: #ffd34d; } .board .meRow { background: rgba(255,211,77,.14); border: 1px solid rgba(255,211,77,.4); }
+.board { max-height: 50vh; overflow-y: auto; }
+#killcam { position: absolute; left: 50%; top: 14%; transform: translateX(-50%); z-index: 16; padding: 8px 16px; border-radius: 10px; background: rgba(193,18,31,.8); color: #fff; font-weight: 900; letter-spacing: 1px; font-size: 14px; white-space: nowrap; }

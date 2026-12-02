@@ -196,10 +196,27 @@ None of tonight's pushes went live. https://autofire-naija.onrender.com still se
 
 ## v1.1 — phone controls overhaul (from the owner's phone screenshot)
 - **Screen-aware layout:** buttons are placed in JS from the phone's real width and height, in a CoD-style ring around a big FIRE button. Nothing sits under the minimap or the team list. Tested at 873×360: 0 overlaps, nothing off-screen.
-- **Two fire buttons:** right **FIRE** = hip-fire, left **ADS** = aims down sights while held and fires. **AIM** is a toggle and lights up gold when on.
+- **Two fire buttons:** right big button = **ADS fire** (aims down sights while held and fires), left = **hip-fire**. **AIM** is a toggle and lights up gold when on.
 - **CoD-style buttons:** each has an icon and a label, with colour accents (fire red, ADS orange, heal green, ping blue). POWER pulses gold when ready and shows the cooldown; RELOAD lights up when the magazine is low; HEAL and NADE show counts. You can also **tap the ammo counter** to reload.
 - **Crouch button shows a figure:** crouching soldier, sliding figure while sprinting, prone figure when lying down (tap = crouch/slide, hold = prone). Realistic characters bend their knees for crouch and slide instead of squashing.
 - **Accuracy:** hip spread is about 25% tighter on phones, ADS spread is about half of what it was, and recoil on phones is 40% lower. Light **aim assist** (on by default, Settings → Touch) gently follows a visible enemy while you aim or shoot. The crosshair widens while firing and moving.
 - **Movement:** acceleration and easing instead of instant start/stop. The joystick has a dead zone and a smooth response curve, and its ring glows gold when you're auto-sprinting.
 - **Calmer bots:** only 15% are aggressive in Battle Royale (30% in multiplayer modes). They miss more (accuracy ×0.5 for calm bots, ×0.85 for aggressive ones), deal about 25% less damage, and react slower.
 - **Extras:** floating damage numbers (yellow for headshots) and phone vibration on hits and when you're hurt (Settings → Touch).
+
+## v1.2 — upgrades
+- **Fire buttons swapped (owner's request):** the big right button is now ADS fire; the left one is hip-fire.
+- **Gyro aiming:** Settings → Touch → Gyro: OFF / WHEN AIMING / ALWAYS, with sensitivity and invert. iPhone asks permission on your first tap of Play. The axis signs are my best guess for landscape phones; if it feels backwards, tick "Invert gyro".
+- **Kill cam:** when you're killed, you see 3 seconds from the killer's side, labelled with their name and weapon.
+- **Killstreaks:**
+  - 3 kills = **UAV**: enemies show as red dots on your team's minimap for 12 s.
+  - 5 kills = **Airstrike**: 4 explosions on the nearest enemy group, with a red warning ring.
+  - The streak resets when you die.
+- **Quick-loot death box:** a fallen player drops one green crate holding their guns, Agbo, grenades, cash and attachments. Walk over it to take everything.
+- **Attachments** (loot and Aboki shop; they apply to all your guns for the match):
+  - 🔭 Red-dot scope: extra ADS zoom and 35% tighter aim.
+  - 📦 Extended mag: +50% magazine.
+  - ✊ Grip: 35% less recoil and spread.
+- **Ranked:** skill rating (SR) from online matches, based on placement and kills (arena wins +25, losses −12). Tiers: Bronze, Silver 1100, Gold 1300, Platinum 1500, Diamond 1800, Legend 2100. Your tier shows on the profile card, and the new **🏆 RANKED** tab has a top-25 leaderboard (`GET /api/leaderboard`).
+- **Graphics auto-tune:** on the first visit the game measures FPS in the menu and picks Low/Medium if the device is slow.
+- **Bug fix:** grenades and Molotovs lying on the ground were invisible (missing loot colour).

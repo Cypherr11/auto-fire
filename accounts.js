@@ -69,10 +69,16 @@ export const levelOf = (xp) => 1 + Math.floor(Math.sqrt(xp / 250));
 export const xpForLevel = (l) => 250 * (l - 1) * (l - 1);
 export function profile(u) {
   const level = levelOf(u.xp);
-  return { name: u.name, level, xp: u.xp, xpLo: xpForLevel(level), xpHi: xpForLevel(level + 1), kills: u.kills, wins: u.wins, matches: u.matches, cls: u.cls };
+  const sr = u.sr ?? 1000;
+  return { name: u.name, level, xp: u.xp, xpLo: xpForLevel(level), xpHi: xpForLevel(level + 1), kills: u.kills, wins: u.wins, matches: u.matches, cls: u.cls, sr, rank: rankOf(sr) };
 }
 // called by the server when a match tells an account holder their result. Returns XP gained.
-export function recordMatch(u, { won, kills = 0, place = 0 }) {
+export const RANKS = [[0, 'Bronze', '🥉'], [1100, 'Silver', '🥈'], [1300, 'Gold', '🥇'], [1500, 'Platinum', '💠'], [1800, 'Diamond', '💎'], [2100, 'Legend', '👑']];
+export const rankOf = (sr) => { let r = RANKS[0]; for (const x of RANKS) if (sr >= x[0]) r = x; return { name: r[1], icon: r[2] }; };
+export function recordMatch(u, { won, kills = 0, place = 0, arena = false }) {
+  u.sr ??= 1000; // ranked skill rating: placement + kills
+  const d = arena ? (won ? 25 : -12) + kills * 2 : Math.round((12 - Math.min(place || 25, 25)) * 3 + kills * 6 + (won ? 30 : 0));
+  u.sr = Math.max(0, u.sr + Math.max(-40, Math.min(80, d)));
   const gain = 50 + kills * 100 + (won ? 500 : 0) + (place && place <= 5 ? (6 - place) * 30 : 0);
   const before = levelOf(u.xp);
   u.matches++; u.kills += kills; if (won) u.wins++; u.xp += gain;
@@ -135,6 +141,11 @@ export async function handleApi(req, res) {
   const url = req.url.split('?')[0];
   if (!url.startsWith('/api/')) return false;
   const out = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  if (req.method === 'GET' && url === '/api/leaderboard') {
+    const top = [...users.values()].filter((u) => u.matches > 0).sort((a, b) => (b.sr ?? 1000) - (a.sr ?? 1000)).slice(0, 25)
+      .map((u) => ({ name: u.name, sr: u.sr ?? 1000, rank: rankOf(u.sr ?? 1000), level: levelOf(u.xp), wins: u.wins, kills: u.kills }));
+    return out(200, { top }), true;
+  }
   if (req.method === 'GET' && url === '/api/me') {
     const u = userFromToken(String(req.headers.authorization || '').replace(/^Bearer /, ''));
     return u ? out(200, { profile: profile(u) }) : out(401, { error: 'Please log in again' }), true;

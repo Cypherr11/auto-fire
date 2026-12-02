@@ -47,6 +47,7 @@
   <div id="pcHint" class="hidden"><b>Left-click</b> shoot • <b>Right-click</b> aim • <b>R</b> reload • <b>H</b> heal • <b>Shift</b> sprint • <b>F</b> vehicle • <b>G</b> revive • <b>V</b> talk • <b>T</b> quick chat • <b>X</b> POWER</div>
   <div id="scoreboard" class="hidden"></div>
   <div id="respawnTxt" class="hidden"></div>
+  <div id="killcam" class="hidden"></div>
   <div id="callout"></div>
   <button id="muteBtn" title="Mute (M)">🔊</button>
   <div id="spectate" class="hidden"></div>
@@ -75,8 +76,8 @@
 <!-- ===== TOUCH CONTROLS ===== -->
 <div id="touch" class="hidden">
   <div id="stick"><div id="knob"></div></div>
-  <button class="tb" id="bFire" data-act="fire">🔥</button>
-  <button class="tb" id="bFire2" data-act="adsfire">🔥</button>
+  <button class="tb" id="bFire" data-act="adsfire">🔥</button>
+  <button class="tb" id="bFire2" data-act="fire">🔥</button>
   <button class="tb sm" id="bAim" data-act="aim">AIM</button>
   <button class="tb sm" id="bJump" data-act="jump">JUMP</button>
   <button class="tb sm" id="bReload" data-act="reload">R</button>
@@ -136,7 +137,7 @@
   <aside class="rail">
     <div class="brand"><div class="flag"><span></span><span></span><span></span></div><h1>AUTO FIRE</h1><div class="sub">EKO ISLAND · <em>v1.0</em></div></div>
     <div id="profileCard" class="profile hidden">
-      <div class="prow"><span class="avatar" id="pAvatar">⚡</span><div class="pmain"><b id="pName">-</b> <small id="pTitle" class="ptitle"></small><div class="xpbar"><i id="pXp"></i></div><small id="pXpTxt"></small></div><div class="lvl">LV<b id="pLvl">1</b></div></div>
+      <div class="prow"><span class="avatar" id="pAvatar">⚡</span><div class="pmain"><b id="pName">-</b> <small id="pTitle" class="ptitle"></small><small id="pRank" class="prank"></small><div class="xpbar"><i id="pXp"></i></div><small id="pXpTxt"></small></div><div class="lvl">LV<b id="pLvl">1</b></div></div>
       <div class="pstats"><span><b id="pKills">0</b>KILLS</span><span><b id="pWins">0</b>WINS</span><span><b id="pMatches">0</b>MATCHES</span></div>
       <div id="partyMini" class="note"></div>
     </div>
@@ -146,6 +147,7 @@
       <button data-nav="play" class="on">▶ PLAY</button>
       <button data-nav="loadout">🎒 LOADOUT</button>
       <button data-nav="pass">🎖 BATTLE PASS</button>
+      <button data-nav="rank">🏆 RANKED</button>
       <button id="armoryBtn">🔫 ARMORY</button>
       <button id="socialBtn">👥 FRIENDS <b id="socialBadge" class="badge hidden">0</b></button>
       <button id="qualityBtn">⚙ SETTINGS</button>
@@ -163,6 +165,11 @@
       <div id="partyNote" class="note">Tip: invite friends from 👥 FRIENDS, or share a party code.</div>
       <div class="playrow"><button id="playBtn" class="big">PLAY ONLINE 🌍</button><button id="trainBtn" class="ghost">Training (offline)</button></div>
       <div class="tip" id="tip"></div>
+    </section>
+    <section class="mtab hidden" data-tab="rank">
+      <div class="sec">RANKED — SEASON 1 LEADERBOARD</div>
+      <p id="rankHead" class="note"></p>
+      <div id="board" class="list board"></div>
     </section>
     <section class="mtab hidden" data-tab="pass">
       <div class="sec">SEASON 1 BATTLE PASS — EKO ISLAND</div>

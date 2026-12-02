@@ -45,7 +45,7 @@ const lobbies = {}; // one open lobby per mode: solo / duo / squad
 function newLobby(mode) {
   const m = new Match((to, msg) => {
     if (to != null && msg.t === 'end' && m.users.has(to)) { // account stats + XP
-      const u = m.users.get(to), r = recordMatch(u, msg);
+      const u = m.users.get(to), r = recordMatch(u, { ...msg, arena: !!msg.arena });
       m.users.delete(to); // count each match once
       Object.assign(msg, { xp: r.gain, levelUp: r.levelUp, profile: profile(u) });
     }

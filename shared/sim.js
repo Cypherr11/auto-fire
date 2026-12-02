@@ -3,7 +3,7 @@
 // vehicles, bots and kills. Each human's game sends its own position + shots; the match checks them.
 import {
   WEAPONS, WKEYS, LOOT_PLAN, ZONE_PHASES, BOT_NAMES, MAX_PLAYERS, HALF, clamp, groundHeight, pushOut, lineOfSight, freeSpot,
-  VEHICLES, VKEYS, VEHICLE_SPAWNS, waterLevel, seatPos, CLASSES, CKEYS, ABOKI_SPOTS, SHOP, WORLD, LADDER, THROWABLES, OUTFITS, YARD, terrainH,
+  VEHICLES, VKEYS, VEHICLE_SPAWNS, waterLevel, seatPos, CLASSES, CKEYS, ABOKI_SPOTS, SHOP, WORLD, LADDER, THROWABLES, OUTFITS, YARD, terrainH, ATTACH,
 } from './world.js';
 
 const rnd = (a, b) => a + (b - a) * Math.random();
@@ -307,6 +307,16 @@ export class Match {
       if (m.drop && m.drop !== 'pistol' && e.owned.has(m.drop) && m.drop !== t) { e.owned.delete(m.drop); this.spawnLoot(m.drop, e.pos.x + 1, e.pos.y, e.pos.z); }
       e.owned.add(t);
     } else if (THROWABLES[t]) { e.nades ||= { frag: 0, molotov: 0 }; if (e.nades[t] >= 3) return; e.nades[t]++; }
+    else if (ATTACH[t]) { (e.att ||= {})[t] = true; }
+    else if (t === 'box') { // open a death box: take the best gun, meds, grenades, cash, attachments
+      const c = it.contents || {}; const got = { t: 'boxgot', guns: [], meds: 0, nades: { frag: 0, molotov: 0 }, cash: 0, att: [] };
+      for (const g of c.guns || []) if (!e.owned.has(g) && WEAPONS[g]) { e.owned.add(g); got.guns.push(g); }
+      e.meds = Math.min(5, (e.meds || 0) + (c.meds || 0)); got.meds = e.meds;
+      e.nades ||= { frag: 0, molotov: 0 }; for (const k of ['frag', 'molotov']) e.nades[k] = Math.min(3, e.nades[k] + ((c.nades || {})[k] || 0)); got.nades = e.nades;
+      e.cash = (e.cash || 0) + (c.cash || 0); got.cash = e.cash;
+      for (const a of c.att || []) { (e.att ||= {})[a] = true; got.att.push(a); }
+      if (e.human) this.send(e.id, got);
+    }
     else if (t === 'cash') { const n = 50 * (1 + Math.floor(Math.random() * 4)); e.cash = (e.cash || 0) + n; if (e.human) this.send(e.id, { t: 'cash', n: e.cash, got: n }); }
     else if (t === 'medkit') { if ((e.meds || 0) >= 5) return; e.meds = (e.meds || 0) + 1; } // carried; press heal to use
     else if (t === 'armor') { if (e.armor >= 100) return; e.armor = Math.min(100, e.armor + 50); }
@@ -351,6 +361,7 @@ export class Match {
     else if (m.item === 'armor') e.armor = Math.min(100, e.armor + 50);
     else if (WEAPONS[m.item]) e.owned.add(m.item);
     else if (THROWABLES[m.item]) { e.nades ||= { frag: 0, molotov: 0 }; e.nades[m.item] = Math.min(3, e.nades[m.item] + 1); }
+    else if (ATTACH[m.item]) (e.att ||= {})[m.item] = true;
     this.send(e.id, { t: 'bought', ok: true, item: m.item, cash: e.cash });
   }
 
@@ -495,6 +506,7 @@ export class Match {
     if (!this.arena && v.human && !v.pitUsed && !v.inPit && this.time < 600 && this.aliveCount > 5 && this.toPit(v, a, wname)) return;
     if (v.inPit) { v.inPit = false; if (a.inPit) this.pitWin(a); }
     v.alive = false; v.hp = 0; v.downed = false; v.reviving = 0; a.kills++;
+    v.streak = 0; if (!a.isZone && a !== v) { a.streak = (a.streak || 0) + 1; this.onStreak(a); }
     const vp = { ...v.pos };
     this.leaveVehicle(v);
     this.send(null, { t: 'kill', a: a.id, an: a.name, v: v.id, vn: v.name, w: a.isZone ? 'zone' : wname });
@@ -518,7 +530,12 @@ export class Match {
       return;
     }
     const gy = groundHeight(vp.x, vp.z, vp.y + 1);
-    const best = v.human ? [...v.owned].filter((k) => k !== 'pistol').sort((x, y) => WEAPONS[y].tier - WEAPONS[x].tier)[0] : v.weapon.key;
+    if (v.human) { // quick-loot box: everything the player carried in one crate
+      const box = this.spawnLoot('box', vp.x, gy, vp.z);
+      box.contents = { guns: [...v.owned].filter((k) => k !== 'pistol'), meds: v.meds || 0, nades: { ...(v.nades || {}) }, cash: v.cash || 0, att: Object.keys(v.att || {}) };
+      v.cash = 0; v.meds = 0; v.nades = { frag: 0, molotov: 0 };
+    }
+    const best = v.human ? null : v.human ? [...v.owned].filter((k) => k !== 'pistol').sort((x, y) => WEAPONS[y].tier - WEAPONS[x].tier)[0] : v.weapon.key;
     if (best && best !== 'pistol') this.spawnLoot(best, vp.x + 0.8, gy, vp.z);
     this.spawnLoot('ammo', vp.x - 0.8, gy, vp.z);
     if (Math.random() < 0.5) this.spawnLoot('medkit', vp.x, gy, vp.z + 0.9);
@@ -530,6 +547,18 @@ export class Match {
     }
     if (!teamAlive) for (const m of this.mates(v)) if (m.alive && m.downed) this.kill(m, m.downedBy || ZONE, m.downedW || 'zone'); // squad wiped
     this.checkEnd();
+  }
+  onStreak(a) { // killstreaks: 3 = UAV (enemies on your team's minimap), 5 = airstrike on the nearest enemy
+    if (a.streak === 3) {
+      const msg = { t: 'streak', k: 'uav', n: a.name, team: a.team, d: 12 };
+      for (const x of [a, ...this.mates(a)]) if (x.human) this.send(x.id, msg);
+    } else if (a.streak === 5) {
+      let tgt = null, bd = 160;
+      for (const o of this.ents.values()) if (o.alive && o.team !== a.team && !o.inPit) { const d = dist2d(o.pos, a.pos); if (d < bd && d > 8) { bd = d; tgt = o; } }
+      if (!tgt) return;
+      this.send(null, { t: 'streak', k: 'air', n: a.name, team: a.team, x: r2(tgt.pos.x), z: r2(tgt.pos.z) });
+      for (let i = 0; i < 4; i++) { const x = tgt.pos.x + rnd(-6, 6), z = tgt.pos.z + rnd(-6, 6); (this.throws ||= []).push({ at: this.time + 2 + i * 0.35, k: 'frag', x, y: groundHeight(x, z, 200), z, by: a }); }
+    }
   }
   toPit(v, a, wname) {
     const foe = [...this.ents.values()].find((b) => !b.human && !b.alive && !b.inPit);

@@ -67,7 +67,8 @@ export const OUTFITS = [
   { name: 'Standard', lvl: 1, tint: 0xffffff }, { name: 'Ankara Green', lvl: 2, tint: 0x9fe0a0 }, { name: 'Lagos Night', lvl: 3, tint: 0x4a4a4a },
   { name: 'Agbada Gold', lvl: 5, tint: 0xffd27a }, { name: 'Eko Camo', lvl: 7, tint: 0x8a9a6a }, { name: 'Owambe Purple', lvl: 10, tint: 0xc9a0ff }, { name: 'Oga at the Top', lvl: 15, tint: 0xff8a8a },
 ];
-export const LOOT_PLAN = { rifle: 12, m4: 10, lmg: 4, smg: 12, uzi: 10, deagle: 6, shotgun: 10, dbarrel: 6, sniper: 4, dmr: 5, rpg: 3, bottle: 8, knife: 6, dagger: 4, plank: 8, cutlass: 5, ammo: 45, medkit: 28, armor: 16, cash: 60, frag: 16, molotov: 12 };
+export const LOOT_PLAN = { rifle: 12, m4: 10, lmg: 4, smg: 12, uzi: 10, deagle: 6, shotgun: 10, dbarrel: 6, sniper: 4, dmr: 5, rpg: 3, bottle: 8, knife: 6, dagger: 4, plank: 8, cutlass: 5, ammo: 45, medkit: 28, armor: 16, cash: 60, frag: 16, molotov: 12, scope: 8, extmag: 8, grip: 8 };
+export const ATTACH = { scope: { name: 'Red-dot scope', icon: '🔭', desc: 'ADS: zoom + 35% tighter aim' }, extmag: { name: 'Extended mag', icon: '📦', desc: '+50% magazine' }, grip: { name: 'Grip', icon: '✊', desc: '-35% recoil and spread' } };
 export const ZONE_PHASES = [
   { wait: 50, shrink: 35, r: 140, dps: 1.5 },
   { wait: 35, shrink: 30, r: 85, dps: 3 },
@@ -502,6 +503,7 @@ export const ABOKI_SPOTS = LOCATIONS.map((L) => {
 export const SHOP = {
   medkit: { name: 'Agbo (+40 HP)', price: 150 }, armor: { name: 'Ankara vest (+50 armour)', price: 250 }, ammo: { name: 'Ammo box', price: 100 },
   cutlass: { name: 'Cutlass', price: 150 }, deagle: { name: 'Oga Deagle', price: 350 }, uzi: { name: 'Area Boy Uzi', price: 400 },
+  scope: { name: 'Red-dot scope', price: 300 }, extmag: { name: 'Extended mag', price: 250 }, grip: { name: 'Grip', price: 250 },
   frag: { name: 'Frag grenade', price: 200 }, molotov: { name: 'Molotov', price: 150 },
   m4: { name: 'Eko M4', price: 600 }, dmr: { name: 'Third Mainland DMR', price: 700 }, rpg: { name: 'Oyinbo RPG', price: 1200 },
 };
