@@ -12,6 +12,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { CLASSES, CKEYS, WEAPON_CATS, ABOKI_SPOTS, SHOP, THROWABLES, OUTFITS, PASS } from '/shared/world.js';
 import { terrainH, onRoad } from '/shared/world.js';
+import { lineOfSight } from '/shared/world.js';
 import { HALF, WORLD, WEAPONS, WKEYS, ZONE_PHASES, CANOPY, LOCATIONS, NPC_SPOTS, VEHICLES, VKEYS, clamp, groundHeight, pushOut, locationAt, isWater, waterLevel, seatPos } from '/shared/world.js';
 import { Match, MODES } from '/shared/sim.js';
 import { Voice } from './voice.js';
@@ -528,7 +529,7 @@ class Avatar {
     const tint = HUMAN_TINT[v % HUMAN_TINT.length];
     const cache = new Map();
     model.traverse((o) => {
-      if (o.isBone) { if (o.name === 'mixamorigRightHand') this.hand = o; else if (/^mixamorig(Right|Left)(Arm|ForeArm|Hand)$/.test(o.name)) (this.bones ||= {})[o.name.slice(9)] = o; }
+      if (o.isBone) { if (o.name === 'mixamorigRightHand') this.hand = o; else if (/^mixamorig(Right|Left)(Arm|ForeArm|Hand|UpLeg|Leg|Foot)$/.test(o.name)) (this.bones ||= {})[o.name.slice(9)] = o; }
       if (!o.isMesh) return;
       o.castShadow = HQ; o.frustumCulled = false;
       if (!cache.has(o.material)) { const c = o.material.clone(); if (!/visor/i.test(c.name) && !this.alt) c.color.setHex(tint); cache.set(o.material, c); }
@@ -555,6 +556,14 @@ class Avatar {
     aimBone(b.LeftArm, b.LeftForeArm, dir(0.65, -0.05, -0.65));
     aimBone(b.LeftForeArm, b.LeftHand, dir(1, 0.45, 0.2));
   }
+  crouchPose() { // knees bent, thighs forward: a real crouch / slide pose
+    const b = this.bones; if (!b.LeftUpLeg || !b.LeftLeg || !b.LeftFoot || !b.RightUpLeg || !b.RightLeg || !b.RightFoot) return;
+    this.model.updateMatrixWorld(true);
+    const yaw = this.root.rotation.y, fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    const dir = (f, r, u) => _ad.set(fx * f + rx * r, u, fz * f + rz * r).normalize();
+    aimBone(b.LeftUpLeg, b.LeftLeg, dir(0.9, -0.12, -0.45)); aimBone(b.LeftLeg, b.LeftFoot, dir(-0.25, -0.05, -1));
+    aimBone(b.RightUpLeg, b.RightLeg, dir(0.55, 0.15, -0.8)); aimBone(b.RightLeg, b.RightFoot, dir(-0.7, 0.05, -0.7));
+  }
   setTeamTint(hex) { if (this.tintMats) for (const m of this.tintMats) m.color.setHex(hex); }
   updateHuman(dt) {
     const p = this.root.position;
@@ -577,6 +586,7 @@ class Avatar {
       this.spine ||= this.model.getObjectByName('mixamorigSpine2');
       if (this.spine) this.spine.rotation.x += this.shootT > 0 ? 0.18 : 0.08;
       if (this.bones && this.speed < 3.5) this.aimPose(); // hold the gun up (running keeps the run animation's arms)
+      if (this.bones && this.stance === 1) this.crouchPose();
     }
     // the gun follows the right hand and points where the character faces
     const g = this.guns[this.wkey];
@@ -648,7 +658,8 @@ class Avatar {
     this.shootT -= dt;
     if (this.alive && !this.downed) { // crouch / prone pose (hitboxes are children of body, so they follow)
       const st = this.stance || 0;
-      this.body.scale.y = st === 1 ? 0.68 : 1;
+      this.body.scale.y = st === 1 && !this.realistic ? 0.68 : 1;
+      if (this.realistic && st !== 2) this.body.position.y = st === 1 ? -0.32 : 0;
       if (st === 2) { this.body.rotation.x = -1.45; this.body.position.y = 0.25; } else if (this.wasProne) { this.body.rotation.x = 0; this.body.position.y = 0; }
       this.wasProne = st === 2;
     }
@@ -1134,7 +1145,14 @@ function updateHUD(dt) {
   setText('cashTxt', '₦' + (player.cash || 0));
   setText('nadeTxt', `💣${player.nades?.frag || 0} 🔥${player.nades?.molotov || 0} ➕${player.meds || 0}`);
   $('bHeal').classList.toggle('dim', !(player.meds > 0) || player.hp >= 100);
-  if (isTouch) { setText('bHeal', `➕${player.meds || 0}`); setText('bNade', `${player.nades?.frag ? '💣' : '🔥'}${(player.nades?.frag || 0) || (player.nades?.molotov || 0)}`); setText('bPower', (player.abCd || 0) > 0 ? String(Math.ceil(player.abCd)) : '⚡'); }
+  if (isTouch) {
+    badge('bHeal', player.meds || 0); badge('bNade', (player.nades?.frag || 0) + (player.nades?.molotov || 0));
+    const cd = Math.ceil(player.abCd || 0); $('bPower').classList.toggle('ready', cd <= 0); badge('bPower', cd > 0 ? cd + 's' : '');
+    const sprinting = Math.hypot(touchMove.x, touchMove.y) > 0.92 && player.moving && !player.stance;
+    setStanceIcon(player.stance === 2 ? 'prone' : sprinting || player.slideT > 0 ? 'slide' : 'crouch');
+    $('bCrouch').classList.toggle('on', !!player.stance || player.slideT > 0);
+    badge('bReload', ''); $('bReload').classList.toggle('need', !!(w && !w.def.melee && w.mag < w.def.mag * 0.3 && w.reserve > 0));
+  }
   if (healT > 0) { healT -= dt; $('reviveBar').classList.remove('hidden'); $('reviveTxt').textContent = 'Drinking Agbo… 🌿'; $('reviveFill').style.width = Math.min(100, (1 - healT / 1.5) * 100) + '%'; if (healT <= 0) $('reviveBar').classList.add('hidden'); }
   nearAboki = !arena && player.alive && !myVeh ? ABOKI_SPOTS.find((a) => Math.hypot(a.x - player.pos.x, a.z - player.pos.z) < 4) : null;
   $('bShop').classList.toggle('hidden', !nearAboki);
@@ -1387,7 +1405,7 @@ function onMsg(m) {
       pings.push({ x: _a.x, z: _a.z, t: 2 });
       break;
     }
-    case 'hurt': vignetteT = 0.35; showDamageDir(m.from); sfx('hit', 0.6); break;
+    case 'hurt': buzz(35); vignetteT = 0.35; showDamageDir(m.from); sfx('hit', 0.6); break;
     case 'kill': {
       addKillFeed(m.an, m.vn, m.w, m.a === myId, m.v === myId);
       if (m.a === myId) { player.kills++; hitMarker(true); toast(pick(KILL_LINES), 'gold', 1.6); sfx('kill'); }
@@ -1556,7 +1574,8 @@ function look(dx, dy, sens) {
   player.yaw -= dx * sens * k;
   player.pitch = clamp(player.pitch - dy * sens * k * (S.invertY ? -1 : 1), -1.45, 1.45);
 }
-const tState = { moveId: null, ox: 0, oy: 0, lookIds: new Map(), fireIds: new Set(), holds: new Map() };
+const tState = { moveId: null, ox: 0, oy: 0, lookIds: new Map(), fireIds: new Set(), holds: new Map(), adsIds: new Set(), adsToggle: false };
+function syncAds() { player.ads = tState.adsToggle || tState.adsIds.size > 0; $('bAim').classList.toggle('on', tState.adsToggle); }
 const stick = $('stick'), knob = $('knob'), touchEl = $('touch');
 touchEl.addEventListener('touchstart', (e) => {
   if (touchEl.classList.contains('editing')) return;
@@ -1566,7 +1585,8 @@ touchEl.addEventListener('touchstart', (e) => {
     if (btn) {
       const act = btn.dataset.act; btn.classList.add('active'); setTimeout(() => btn.classList.remove('active'), 120);
       if (act === 'fire') { tState.fireIds.add(t.identifier); tState.lookIds.set(t.identifier, { x: t.clientX, y: t.clientY }); input.fire = true; }
-      else if (act === 'aim') player.ads = !player.ads;
+      else if (act === 'aim') { tState.adsToggle = !tState.adsToggle; syncAds(); }
+      else if (act === 'adsfire') { tState.adsIds.add(t.identifier); tState.fireIds.add(t.identifier); tState.lookIds.set(t.identifier, { x: t.clientX, y: t.clientY }); syncAds(); input.fire = true; }
       else if (act === 'jump') input.jump = true;
       else if (act === 'reload') startReload();
       else if (act === 'swap') cycleSlot();
@@ -1589,7 +1609,7 @@ touchEl.addEventListener('touchstart', (e) => {
     }
     if (t.clientX < innerWidth * 0.42 && tState.moveId === null) {
       tState.moveId = t.identifier; tState.ox = t.clientX; tState.oy = t.clientY;
-      stick.style.left = t.clientX - 65 + 'px'; stick.style.top = t.clientY - 65 + 'px'; stick.style.bottom = 'auto';
+      const sw = stick.offsetWidth / 2; stick.style.left = t.clientX - sw + 'px'; stick.style.top = t.clientY - sw + 'px'; stick.style.bottom = 'auto';
     } else tState.lookIds.set(t.identifier, { x: t.clientX, y: t.clientY });
   }
 }, { passive: false });
@@ -1597,9 +1617,12 @@ touchEl.addEventListener('touchmove', (e) => {
   e.preventDefault();
   for (const t of e.changedTouches) {
     if (t.identifier === tState.moveId) {
-      let dx = t.clientX - tState.ox, dy = t.clientY - tState.oy; const d = Math.hypot(dx, dy), max = 55;
+      let dx = t.clientX - tState.ox, dy = t.clientY - tState.oy; const d = Math.hypot(dx, dy), max = 58;
       if (d > max) { dx = (dx / d) * max; dy = (dy / d) * max; }
-      knob.style.transform = `translate(${dx}px, ${dy}px)`; touchMove.x = dx / max; touchMove.y = dy / max;
+      knob.style.transform = `translate(${dx}px, ${dy}px)`;
+      const m = Math.min(1, d / max), k = m < 0.12 ? 0 : Math.min(1, (m - 0.12) / 0.8); // dead zone, then full speed a bit before the edge
+      touchMove.x = d ? (dx / Math.max(d, 1e-6)) * k : 0; touchMove.y = d ? (dy / Math.max(d, 1e-6)) * k : 0;
+      stick.classList.toggle('sprint', m > 0.95);
     } else if (tState.lookIds.has(t.identifier)) {
       const l = tState.lookIds.get(t.identifier);
       look(t.clientX - l.x, t.clientY - l.y, 0.0055 * S.tSens); l.x = t.clientX; l.y = t.clientY;
@@ -1608,9 +1631,10 @@ touchEl.addEventListener('touchmove', (e) => {
 }, { passive: false });
 function touchEnd(e) {
   for (const t of e.changedTouches) {
-    if (t.identifier === tState.moveId) { tState.moveId = null; touchMove.x = touchMove.y = 0; knob.style.transform = ''; }
+    if (t.identifier === tState.moveId) { tState.moveId = null; touchMove.x = touchMove.y = 0; knob.style.transform = ''; stick.classList.remove('sprint'); placeStick(); }
     tState.lookIds.delete(t.identifier);
     if (tState.fireIds.delete(t.identifier) && tState.fireIds.size === 0) input.fire = false;
+    if (tState.adsIds.delete(t.identifier)) syncAds();
     if (tState.holds.has(t.identifier)) {
       const act = tState.holds.get(t.identifier); tState.holds.delete(t.identifier);
       if (act === 'revive') stopRevive(); else if (act === 'mic') talk(false); else if (act === 'plant') plantHold(false); else if (act === 'crouch') { if (tState.crouchHold) { clearTimeout(tState.crouchHold); tState.crouchHold = null; crouch(); } } else input[act] = false;
@@ -1623,7 +1647,7 @@ touchEl.addEventListener('touchend', touchEnd); touchEl.addEventListener('touchc
 function cycleSlot() { for (let k = 1; k <= 3; k++) { const i = (player.cur + k) % 3; if (player.slots[i]) return switchTo(i); } }
 function switchTo(i) {
   if (i === player.cur || !player.slots[i]) return;
-  player.cur = i; player.reloadT = 0; player.fireCd = 0.25; player.ads = false;
+  player.cur = i; player.reloadT = 0; player.fireCd = 0.25; player.ads = false; tState.adsToggle = false; tState.adsIds.clear(); $('bAim').classList.remove('on');
   buildVM(player.slots[i].def); beep(400, 0.04, 0.1);
 }
 function startReload() {
@@ -1634,6 +1658,38 @@ function startReload() {
 const raycaster = new THREE.Raycaster();
 const _dir = new THREE.Vector3(), _muzzle = new THREE.Vector3(), _end = new THREE.Vector3(), _first = new THREE.Vector3();
 const r2 = (v) => Math.round(v * 100) / 100;
+let bloom = 0, assistT = 0, assistTarget = null;
+function aimAssist(dt) { // gently pull the crosshair onto a nearby visible enemy while aiming / shooting
+  bloom = Math.max(0, bloom - dt * 2.2);
+  const ch = $('crosshair'); if (ch) { const g = 6 + bloom * 10 + (player.moving ? 4 : 0) - (player.ads ? 3 : 0); for (const [i, el] of [...ch.children].entries()) el.style.transform = i === 0 ? `translateY(${-g + 6}px)` : i === 1 ? `translateY(${g - 6}px)` : i === 2 ? `translateX(${-g + 6}px)` : `translateX(${g - 6}px)`; }
+  if (!S.aimAssist || state !== 'playing' || !player.alive || myVeh || !(player.ads || input.fire)) { assistTarget = null; return; }
+  if ((assistT -= dt) <= 0) {
+    assistT = 0.15; assistTarget = null;
+    const w = player.slots[player.cur]; if (!w || w.def.melee) return;
+    camera.getWorldDirection(_dir); let best = player.ads ? 0.16 : 0.1; // cone (radians)
+    for (const a of avatars.values()) {
+      if (!a.alive || a.mate || a.invis || !a.root.visible) continue;
+      const p = a.root.position; _b.set(p.x, p.y + 1.2, p.z).sub(camera.position); const d = _b.length(); if (d > w.def.range || d < 1) continue;
+      const ang = _b.normalize().angleTo(_dir); if (ang > best) continue;
+      if (!lineOfSight({ x: camera.position.x, y: camera.position.y - 1.4, z: camera.position.z }, p)) continue;
+      best = ang; assistTarget = a;
+    }
+  }
+  if (!assistTarget || !assistTarget.alive) return;
+  const p = assistTarget.root.position, dx = p.x - camera.position.x, dz = p.z - camera.position.z, dy = p.y + 1.2 - camera.position.y;
+  const yaw = Math.atan2(-dx, -dz), pitch = Math.atan2(dy, Math.hypot(dx, dz));
+  let dyw = yaw - player.yaw; dyw = Math.atan2(Math.sin(dyw), Math.cos(dyw));
+  const k = Math.min(1, dt * (player.ads ? 5 : 2.5) * (isTouch ? 1 : 0.5));
+  player.yaw += dyw * k; player.pitch += (pitch - player.pitch) * k * 0.6;
+}
+// floating damage numbers + vibration
+function dmgNumber(point, amount, head) {
+  _b.copy(point).project(camera); if (_b.z > 1) return;
+  const el = document.createElement('div'); el.className = 'dmgnum' + (head ? ' head' : ''); el.textContent = Math.round(amount);
+  el.style.left = (_b.x * 0.5 + 0.5) * innerWidth + 'px'; el.style.top = (-_b.y * 0.5 + 0.5) * innerHeight + 'px';
+  document.body.appendChild(el); setTimeout(() => el.remove(), 650);
+}
+const buzz = (ms) => { if (S.haptics && isTouch && navigator.vibrate) navigator.vibrate(ms); };
 function fire(w) {
   const def = w.def;
   if (def.melee) { // swing: short ray straight ahead
@@ -1647,12 +1703,13 @@ function fire(w) {
   }
   player.fireCd = def.rate; w.mag--;
   playShot(def.key, 0.85);
-  player.pitch = clamp(player.pitch + def.recoil * (player.ads ? 0.6 : 1), -1.45, 1.45);
+  player.pitch = clamp(player.pitch + def.recoil * (player.ads ? 0.55 : 1) * (isTouch ? 0.6 : 1), -1.45, 1.45);
   player.yaw += rnd(-1, 1) * def.recoil * 0.3;
   vmKick = 1; vmFlash.visible = true; setTimeout(() => vmFlash && (vmFlash.visible = false), 45);
   if (muzzleLight) muzzleLight.intensity = 25;
   camera.updateMatrixWorld(true); vmFlash.getWorldPosition(_muzzle);
-  let spread = def.spread * (player.ads ? 0.45 : 1) * (player.moving ? 1.4 : 1) * (player.onGround || myVeh ? 1 : 2) * (myVeh ? 1.6 : 1);
+  let spread = def.spread * (player.ads ? 0.22 : isTouch ? 0.75 : 0.9) * (player.moving ? 1.25 : 1) * (player.onGround || myVeh ? 1 : 1.8) * (myVeh ? 1.5 : 1) * (player.stance ? 0.8 : 1);
+  bloom = Math.min(1, bloom + 0.25);
   if (def.cat === 'sniper' && !player.ads) spread = 0.05;
   const hits = [];
   for (let p = 0; p < def.pellets; p++) {
@@ -1663,13 +1720,13 @@ function fire(w) {
     if (res.length) {
       const h = res[0]; _end.copy(h.point);
       const ud = h.object.userData;
-      if (ud.av && ud.av.alive) { hits.push({ id: ud.av.id, head: ud.head }); puff(h.point, 0x9b1b1b, 0.8); }
+      if (ud.av && ud.av.alive) { hits.push({ id: ud.av.id, head: ud.head }); puff(h.point, 0x9b1b1b, 0.8); if (p < 3) dmgNumber(h.point, def.dmg * (ud.head ? 2 : 1), ud.head); }
       else puff(h.point);
     } else _end.copy(camera.position).addScaledVector(_dir, def.range);
     if (p === 0) _first.copy(_end);
     if (p < 3) tracer(_muzzle, _end);
   }
-  if (hits.length) { hitMarker(false); sfx('hit'); }
+  if (hits.length) { hitMarker(false); sfx('hit'); buzz(12); }
   puff(_muzzle, 0xb0b0b0, 0.5); // gun smoke
   net.send({ t: 'f', w: w.key, f: [r2(_muzzle.x), r2(_muzzle.y), r2(_muzzle.z)], to: [r2(_first.x), r2(_first.y), r2(_first.z)], hits });
   if (w.mag <= 0) startReload();
@@ -1770,7 +1827,11 @@ function updatePlayer(dt) {
     if (player.downed) speed = 1.4; // crawling
     if (reviveTarget && player.moving) stopRevive();
     if (player.slideT > 0) { player.pos.x += player.slideDx * speed * dt; player.pos.z += player.slideDz * speed * dt; }
-    else { player.pos.x += dx * speed * dt; player.pos.z += dz * speed * dt; }
+    else {
+      const a = Math.min(1, dt * (il > 0.05 ? 11 : 15)); // ease in / out
+      player.mvx = (player.mvx || 0) + (dx * speed - (player.mvx || 0)) * a; player.mvz = (player.mvz || 0) + (dz * speed - (player.mvz || 0)) * a;
+      player.pos.x += player.mvx * dt; player.pos.z += player.mvz * dt;
+    }
     pushOut(player.pos, 0.45);
     if (input.jump && player.onGround && !player.downed) { if (player.stance) player.stance = 0; else { player.vy = 7.6; sfx('jump'); } }
     player.vy -= 22 * dt; player.pos.y += player.vy * dt;
@@ -1839,7 +1900,7 @@ function spectateCamera(dt) {
 }
 
 // ================================================================ game flow
-function beginPlay(humans) {
+function beginPlay(humans) { setTimeout(() => { autoLayout(); applyTouch(); }, 50);
   state = 'playing'; document.body.classList.add('ingame'); setMusicStyle('tension');
   for (const id of ['menu', 'lobby']) $(id).classList.add('hidden');
   $('hud').classList.remove('hidden');
@@ -2077,14 +2138,69 @@ $('goBtn').addEventListener('click', () => net && net.send({ t: 'go' }));
 $('cancelBtn').addEventListener('click', () => location.reload());
 $('againBtn').addEventListener('click', () => location.reload());
 
+// ================================================================ touch buttons: icons + labels, placed from the real screen size
+const IC = {
+  fire: '<path d="M9 3h6v3l1.5 2.5V21h-9V8.5L9 6z"/><path d="M9 6h6"/>', adsfire: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="1.6" class="f"/>',
+  aim: '<circle cx="12" cy="12" r="6"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/>', jump: '<path d="M5 14l7-7 7 7"/><path d="M5 20l7-7 7 7"/>', crouch: '<circle cx="14.5" cy="4.5" r="2.4" class="f"/><path d="M13.5 8L10 13.5l5.5 1.5-1 5.5M10 13.5l-2.5 4 2.5 2.5M12.5 9.5l4 2.5h3"/>',
+  slide: '<circle cx="6" cy="8.5" r="2.4" class="f"/><path d="M8 11l7 4.5 6 1.5M11.5 13l1 5M7.5 12l-2 3M3 21h18"/>',
+  prone: '<circle cx="4.5" cy="14" r="2.3" class="f"/><path d="M7 15.5l9.5 1 5 1M9 15.5l1.5-3h4M3 20.5h18"/>',
+  reload: '<path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v5h-5"/>', swap: '<path d="M4 8h14l-3-3"/><path d="M20 16H6l3 3"/>', power: '<path d="M13 2L4 14h6l-1 8 9-12h-6z" class="f"/>',
+  heal: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/>', nade: '<circle cx="11" cy="14" r="6"/><path d="M13 8V5h4M15 5l2-2"/>', ping: '<path d="M12 22s7-7 7-12a7 7 0 1 0-14 0c0 5 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>', mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>', grab: '<path d="M7 11V6a1.5 1.5 0 0 1 3 0v5M10 10V4.5a1.5 1.5 0 0 1 3 0V10M13 10V5.5a1.5 1.5 0 0 1 3 0V12M16 9.5a1.5 1.5 0 0 1 3 0V15a7 7 0 0 1-7 7c-3 0-5-2-6.5-4L3 14.5a1.5 1.5 0 0 1 2.4-1.8L7 14"/>',
+  enter: '<path d="M3 15l2-6h14l2 6v4H3z"/><circle cx="7" cy="19" r="1.6"/><circle cx="17" cy="19" r="1.6"/>', revive: '<path d="M12 20s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 9c0 6-8 11-8 11z"/><path d="M12 9v6M9 12h6"/>',
+  shop: '<path d="M3 4h3l2.5 11h10L21 7H7"/><circle cx="10" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>', plant: '<circle cx="11" cy="14" r="6.5"/><path d="M15 8l3-3M18 3v2h2"/>', horn: '<path d="M3 10v4h4l7 5V5L7 10z"/><path d="M17 9a4 4 0 0 1 0 6"/>',
+  up: '<path d="M5 15l7-7 7 7"/>', down: '<path d="M5 9l7 7 7-7"/>',
+};
+const LBL = { fire: 'FIRE', adsfire: 'ADS', aim: 'AIM', jump: 'JUMP', crouch: 'CROUCH', slide: 'SLIDE', prone: 'PRONE', reload: 'RELOAD', swap: 'SWAP', power: 'POWER', heal: 'HEAL', nade: 'NADE', ping: 'PING', chat: 'CHAT', mic: 'TALK', grab: 'PICK UP', enter: 'ENTER', revive: 'REVIVE', shop: 'SHOP', plant: 'PLANT', horn: 'HORN', up: 'UP', down: 'DOWN' };
+for (const b of document.querySelectorAll('#touch [data-act]')) {
+  const a = b.dataset.act; if (!IC[a]) continue;
+  b.innerHTML = `<svg viewBox="0 0 24 24">${IC[a]}</svg><span>${LBL[a]}</span><b class="bdg"></b>`;
+  b.classList.add('ic', 'ic-' + a);
+}
+let stanceIcon = 'crouch';
+function setStanceIcon(k) { // crouch button shows what it will do: crouch / slide / prone
+  if (k === stanceIcon) return; stanceIcon = k;
+  const b = $('bCrouch'); b.querySelector('svg').innerHTML = IC[k]; b.querySelector('span').textContent = LBL[k];
+}
+function badge(id, v) { const el = $(id)?.querySelector('.bdg'); if (el) { el.textContent = v === 0 || v === '' ? '' : v; el.style.display = v === 0 || v === '' ? 'none' : 'block'; } }
+function placeStick() { if (!isTouch) return; const H = innerHeight, sz = clamp(H * 0.36, 110, 150); Object.assign(stick.style, { width: sz + 'px', height: sz + 'px', left: 18 + 'px', top: H - sz - 16 + 'px', bottom: 'auto' }); }
+function autoLayout() { // keeps every button on screen and apart on any phone shape
+  if (!isTouch) return;
+  const W = innerWidth, H = innerHeight, pad = 10, u = clamp(H * 0.14, 42, 64), F = u * 1.6, mm = clamp(H * 0.25, 80, 118);
+  const put = (id, cx, cy, size) => { const el = $(id); if (!el) return; Object.assign(el.style, { left: cx - size / 2 + 'px', top: cy - size / 2 + 'px', width: size + 'px', height: size + 'px', right: 'auto', bottom: 'auto' }); };
+  const fx = W - F / 2 - pad - 6, fy = H - F / 2 - pad - 4, R = F / 2 + u * 0.8, R2 = R + u * 1.2;
+  const at = (deg, r) => [fx + Math.cos(deg * Math.PI / 180) * r, fy - Math.sin(deg * Math.PI / 180) * r];
+  put('bFire', fx, fy, F);
+  put('bAim', ...at(186, R), u); put('bCrouch', ...at(140, R), u); put('bJump', ...at(94, R), u);
+  put('bReload', ...at(170, R2), u); put('bPower', ...at(133, R2), u * 1.05); put('bSwap', ...at(98, R2), u);
+  put('bUp', ...at(92, R), u * 1.1); put('bDown', ...at(180, R), u * 1.1); put('bHorn', ...at(137, R), u);
+  // left: ADS fire above the stick, small utility row along the bottom
+  const sz = clamp(H * 0.36, 110, 150);
+  const f2 = F * 0.82; put('bFire2', 18 + sz / 2, H - sz - 16 - f2 / 2 - 8, f2);
+  const s = u * 0.82, rowY = H - s / 2 - 30; let x = 18 + sz + 14 + s / 2;
+  for (const id of ['bHeal', 'bNade', 'bPing', 'bChat', 'bMic']) { const el = $(id); if (el && !el.classList.contains('hidden')) { put(id, x, rowY, s); x += s + 8; } }
+  const bw = Math.min(240, W * 0.24), bl = Math.max(W / 2 - bw / 2, x - s / 2 + 6); Object.assign($('bars').style, { width: bw + 'px', left: bl + 'px', transform: 'none' });
+  // context buttons near the centre-right, out of the thumbs' way
+  put('bGrab', W * 0.64, H * 0.56, u * 1.05); put('bEnter', W * 0.64, H * 0.56 - u * 1.25, u * 1.05); put('bRevive', W * 0.64, H * 0.56 - u * 1.25, u * 1.05);
+  put('bShop', W * 0.5, H * 0.7, u); put('bPlant', W * 0.5, H * 0.66, u * 1.25);
+  const mmEl = $('minimap'); Object.assign(mmEl.style, { width: mm + 'px', height: mm + 'px' });
+  const wp = $('weapon'); Object.assign(wp.style, { right: mm + 22 + 'px', top: '42px', bottom: 'auto', left: 'auto', transform: 'scale(.85)', transformOrigin: 'top right' });
+  const tp = $('teamPanel'); Object.assign(tp.style, { left: 18 + sz / 2 + f2 / 2 + 12 + 'px', top: '48px', width: Math.min(110, W * 0.14) + 'px' });
+  placeStick();
+}
+addEventListener('resize', () => { autoLayout(); applyTouch(); });
+addEventListener('orientationchange', () => setTimeout(() => { autoLayout(); applyTouch(); }, 300));
+$('weapon').addEventListener('click', () => startReload()); // tap the ammo counter to reload
+
 // ================================================================ settings hooks, touch layout, AUTO FIRE, landscape
 const settingsOpen = () => { const el = $('settings'); return !!el && !el.classList.contains('hidden'); };
 const TOUCH_IDS = ['stick', 'bFire', 'bFire2', 'bAim', 'bJump', 'bReload', 'bSwap', 'bGrab', 'bEnter', 'bRevive', 'bMic', 'bChat', 'bPower', 'bHorn', 'bUp', 'bDown', 'bCrouch', 'bProne', 'bShop', 'bNade', 'bPing', 'bPlant', 'bHeal'];
 function applyTouch() {
+  autoLayout();
   touchEl.style.setProperty('--bs', S.btnSize); touchEl.style.setProperty('--bo', S.btnOpacity);
   for (const id of TOUCH_IDS) {
     const el = $(id), p = S.layout[id]; if (!el) continue;
-    Object.assign(el.style, p ? { left: p[0] * 100 + 'vw', top: p[1] * 100 + 'vh', right: 'auto', bottom: 'auto' } : { left: '', top: '', right: '', bottom: '' });
+    if (p) Object.assign(el.style, { left: p[0] * 100 + 'vw', top: p[1] * 100 + 'vh', right: 'auto', bottom: 'auto' });
   }
 }
 function editLayout() { // drag the touch buttons around, then SAVE
@@ -2314,7 +2430,7 @@ function frame(now) {
 }
 function tick(dt, now, paused = false) {
   const t = now / 1000;
-  autoFire(dt); if (state === 'playing') updatePlant(dt);
+  autoFire(dt); aimAssist(dt); if (state === 'playing') updatePlant(dt);
   if (state === 'playing' || state === 'over') {
     if (mode === 'local' && !paused && localMatch.state === 'playing') {
       localAcc += dt;

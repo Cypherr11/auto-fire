@@ -14,7 +14,7 @@ const startPreset = ['low', 'high', 'ultra'].includes(oldQ) ? oldQ : isTouch ? '
 const DEF = {
   preset: startPreset, ...PRESETS[startPreset], fps: 0, fov: 75, mood: 'random', outfit: 0, skin: 0, title: 0, card: 0,
   sens: 1, adsSens: 1, invertY: false, keys: DEF_KEYS,
-  tSens: 1, btnSize: 1, btnOpacity: 0.9, layout: {}, autoFire: false,
+  tSens: 1, btnSize: 1, btnOpacity: 0.9, layout: {}, autoFire: false, aimAssist: true, haptics: true,
   music: +(localStorage.getItem('af_music') ?? 0.6), sfx: +(localStorage.getItem('af_sfx') ?? 0.8), voice: 0.9,
 };
 let saved = {};
@@ -47,6 +47,8 @@ const TABS = {
     ['btnSize', 'Button size', 'range', [0.6, 1.5, 0.05], (v) => Math.round(v * 100) + '%'],
     ['btnOpacity', 'Button opacity', 'range', [0.2, 1, 0.05], (v) => Math.round(v * 100) + '%'],
     ['autoFire', 'AUTO FIRE mode (shoots when your crosshair is on an enemy)', 'check'],
+    ['aimAssist', 'Aim assist (gently follows enemies while aiming / shooting)', 'check'],
+    ['haptics', 'Vibrate on hits', 'check'],
     ['layout', 'HUD layout', 'layout'],
   ],
   Audio: [

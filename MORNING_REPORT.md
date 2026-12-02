@@ -193,3 +193,13 @@ None of tonight's pushes went live. https://autofire-naija.onrender.com still se
 - **Armour** is the pink Ankara vest on the floor (+50, auto-picked up while armour < 100). It's also sold at the Aboki.
 - **Medkits (Agbo) are now carried** (up to 5, ➕ count on the HUD). Press **H** or tap **➕** to drink one: +40 HP after 1.5 s. While you're driving, H is still the horn.
 - **Health regenerates** at 12 HP/s once you've gone 5 s without taking damage. This applies to the health bar only, not armour.
+
+## v1.1 — phone controls overhaul (from the owner's phone screenshot)
+- **Screen-aware layout:** buttons are placed in JS from the phone's real width and height, in a CoD-style ring around a big FIRE button. Nothing sits under the minimap or the team list. Tested at 873×360: 0 overlaps, nothing off-screen.
+- **Two fire buttons:** right **FIRE** = hip-fire, left **ADS** = aims down sights while held and fires. **AIM** is a toggle and lights up gold when on.
+- **CoD-style buttons:** each has an icon and a label, with colour accents (fire red, ADS orange, heal green, ping blue). POWER pulses gold when ready and shows the cooldown; RELOAD lights up when the magazine is low; HEAL and NADE show counts. You can also **tap the ammo counter** to reload.
+- **Crouch button shows a figure:** crouching soldier, sliding figure while sprinting, prone figure when lying down (tap = crouch/slide, hold = prone). Realistic characters bend their knees for crouch and slide instead of squashing.
+- **Accuracy:** hip spread is about 25% tighter on phones, ADS spread is about half of what it was, and recoil on phones is 40% lower. Light **aim assist** (on by default, Settings → Touch) gently follows a visible enemy while you aim or shoot. The crosshair widens while firing and moving.
+- **Movement:** acceleration and easing instead of instant start/stop. The joystick has a dead zone and a smooth response curve, and its ring glows gold when you're auto-sprinting.
+- **Calmer bots:** only 15% are aggressive in Battle Royale (30% in multiplayer modes). They miss more (accuracy ×0.5 for calm bots, ×0.85 for aggressive ones), deal about 25% less damage, and react slower.
+- **Extras:** floating damage numbers (yellow for headshots) and phone vibration on hits and when you're hurt (Settings → Touch).

@@ -87,7 +87,7 @@ export class Match {
     // 3) bots fill the empty seats
     const used = new Set(humans.map((h) => h.name));
     const names = BOT_NAMES.filter((n) => !used.has(n)).sort(() => Math.random() - 0.5);
-    const newBot = () => { const id = this.nextId++, b = newEnt(id, names.pop() || `Bot${id}`, false); b.cls = CKEYS[Math.floor(Math.random() * CKEYS.length)]; b.abCd = rnd(5, 20); b.outfit = Math.floor(Math.random() * OUTFITS.length); b.aggro = Math.random() < (this.arena ? 0.5 : 0.3) /* only ~3 in 10 bots hunt hard */; this.ents.set(id, b); return b; };
+    const newBot = () => { const id = this.nextId++, b = newEnt(id, names.pop() || `Bot${id}`, false); b.cls = CKEYS[Math.floor(Math.random() * CKEYS.length)]; b.abCd = rnd(5, 20); b.outfit = Math.floor(Math.random() * OUTFITS.length); b.aggro = Math.random() < (this.arena ? 0.3 : 0.15) /* only ~3 in 10 bots hunt hard */; this.ents.set(id, b); return b; };
     let count = humans.length;
     for (const t of teams) while (t.length < ts && count < total) { t.push(newBot()); count++; }
     while (count < total) { const t = []; for (let i = 0; i < ts && count < total; i++) { t.push(newBot()); count++; } teams.push(t); }
@@ -662,13 +662,13 @@ export class Match {
     return false;
   }
   chooseTarget(b) {
-    let best = null, bestD = b.aggro ? 75 : 32;
+    let best = null, bestD = b.aggro ? 70 : 26;
     for (const c of this.ents.values()) {
       if (c === b || !c.alive || !c.landed || c.team === b.team || (c.invisT > 0 && dist2d(c.pos, b.pos) > 5)) continue;
       const d = dist2d(c.pos, b.pos) + (c.downed ? 35 : 0); // finish knocked players only if nobody else around
       if (d < bestD && (c.vid || lineOfSight(b.pos, c.pos))) { best = c; bestD = d; }
     }
-    if (best !== b.target) { b.target = best; b.reaction = (b.aggro ? rnd(0.35, 0.8) : rnd(0.9, 1.7)) / b.skill; }
+    if (best !== b.target) { b.target = best; b.reaction = (b.aggro ? rnd(0.5, 0.9) : rnd(1.1, 2.0)) / b.skill; }
     if (!best && (!b.lootGoal || !b.lootGoal.active)) {
       b.lootGoal = null; let ld = 30;
       for (const it of this.loot.values()) {
@@ -768,11 +768,11 @@ export class Match {
     if (--b.weapon.mag <= 0) b.reloadT = def.reload + 0.6;
     let acc = clamp(0.62 - dist / 110, 0.07, 0.62) * b.skill;
     if (def.cat === 'sniper') acc = clamp(0.75 - dist / 450, 0.25, 0.75) * b.skill;
-    if (!b.aggro) acc *= 0.6;
+    acc *= b.aggro ? 0.85 : 0.5; // bots miss more so fights feel fair
     if (t.st) acc *= t.st === 2 ? 0.65 : 0.85; // crouching / prone targets are harder to hit
     if (t.moving) acc *= t.vid ? 0.45 : 0.72;
     if (t.human && t.ads) acc *= 0.9;
-    let dmg = def.dmg * (def.splash ? 0.35 : 0.55);
+    let dmg = def.dmg * (def.splash ? 0.3 : 0.42);
     if (def.pellets > 1) dmg = def.dmg * def.pellets * clamp(1 - dist / 32, 0.05, 1) * 0.5;
     if (!t.human) { dmg *= 0.45; acc *= 0.8; } // bot-vs-bot fights last longer
     const hit = Math.random() < acc;
