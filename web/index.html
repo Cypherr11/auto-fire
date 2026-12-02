@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b1a10">
+<title>AUTO FIRE — Battle Royale</title>
+<link rel="stylesheet" href="style.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="game"></div>
+
+<!-- ===== HUD ===== -->
+<div id="flash"></div>
+<div id="hud" class="hidden">
+  <div id="fxTint"></div>
+  <div id="power"><span id="powIcon"></span><span id="powName"></span></div>
+  <div id="vignette"></div>
+  <div id="zonetint"></div>
+  <div id="scope" class="hidden"><div class="ring"></div></div>
+
+  <div id="topbar">
+    <div class="pill"><b id="alive">25</b> ALIVE</div>
+    <div class="pill"><b id="kills">0</b> KILLS</div>
+    <div class="pill hidden" id="teamsPill"><b id="teamsTxt">-</b></div>
+    <div class="pill" id="zoneTxt">Zone: --</div>
+  </div>
+  <canvas id="minimap" width="300" height="300"></canvas>
+  <div id="killfeed"></div>
+  <div id="teamPanel" class="hidden"></div>
+  <div id="teamChat"></div>
+  <div id="reviveBar" class="hidden"><span id="reviveTxt"></span><div><i id="reviveFill"></i></div></div>
+  <div id="downedUI" class="hidden"><b id="bleedTxt"></b><div><i id="bleedFill"></i></div></div>
+  <button id="micBtn" class="hidden" title="Hold V to talk • click for open mic">🎙</button>
+  <div id="pcHint" class="hidden"><b>Left-click</b> shoot • <b>Right-click</b> aim • <b>R</b> reload • <b>Shift</b> sprint • <b>F</b> vehicle • <b>G</b> revive • <b>V</b> talk • <b>T</b> quick chat • <b>X</b> POWER</div>
+  <button id="muteBtn" title="Mute (M)">🔊</button>
+  <div id="spectate" class="hidden"></div>
+  <div id="alt" class="hidden">ALT <b id="altv">0</b>m</div>
+
+  <div id="crosshair"><i></i><i></i><i></i><i></i></div>
+  <div id="hitmarker"></div>
+  <div id="dmgind"></div>
+
+  <div id="toast"></div>
+  <div id="placeBanner"></div>
+  <div id="grabHint" class="hidden"></div>
+  <div id="vehHint" class="hidden"></div>
+
+  <div id="bars">
+    <div class="bar"><div id="armorFill" class="fill armor"></div></div>
+    <div class="bar"><div id="hpFill" class="fill hp"></div><span id="hpTxt">100</span></div>
+  </div>
+  <div id="weapon">
+    <div id="wName">Eko 9</div>
+    <div id="wAmmo"><b id="mag">12</b> / <span id="res">48</span></div>
+    <div id="slots"><span id="slot1" class="on">1</span><span id="slot2">2</span></div>
+  </div>
+</div>
+
+<!-- ===== TOUCH CONTROLS ===== -->
+<div id="touch" class="hidden">
+  <div id="stick"><div id="knob"></div></div>
+  <button class="tb" id="bFire" data-act="fire">🔥</button>
+  <button class="tb" id="bFire2" data-act="fire">🔥</button>
+  <button class="tb sm" id="bAim" data-act="aim">AIM</button>
+  <button class="tb sm" id="bJump" data-act="jump">JUMP</button>
+  <button class="tb sm" id="bReload" data-act="reload">R</button>
+  <button class="tb sm" id="bSwap" data-act="swap">⇄</button>
+  <button class="tb sm hidden" id="bGrab" data-act="grab">GRAB</button>
+  <button class="tb hidden" id="bEnter" data-act="enter">🚐</button>
+  <button class="tb hidden" id="bRevive" data-act="revive">🙏</button>
+  <button class="tb sm hidden" id="bMic" data-act="mic">🎙</button>
+  <button class="tb sm hidden" id="bChat" data-act="chat">💬</button>
+  <button class="tb" id="bPower" data-act="power">⚡</button>
+  <button class="tb sm hidden" id="bHorn" data-act="horn">📣</button>
+  <button class="tb sm hidden" id="bUp" data-act="up">⬆</button>
+  <button class="tb sm hidden" id="bDown" data-act="down">⬇</button>
+</div>
+
+<!-- ===== MENU ===== -->
+<div id="menu" class="overlay">
+  <div class="card">
+    <div class="flag"><span></span><span></span><span></span></div>
+    <h1>AUTO FIRE</h1>
+    <div class="sub">BATTLE ROYALE · EKO ISLAND · <em>prototype v0.6</em></div>
+    <p class="blurb">25 players drop onto Eko Island. Loot weapons, stay inside the zone, and be the last one standing.</p>
+    <input id="nameInput" maxlength="14" placeholder="Your name (e.g. Kunle)" autocomplete="off">
+    <div class="sec">CHOOSE YOUR POWER</div>
+    <div id="classPick"></div>
+    <div id="classDesc" class="note"></div>
+    <div class="modes"><button data-mode="solo">SOLO</button><button data-mode="duo">DUO</button><button data-mode="squad">SQUAD</button></div>
+    <div id="partyRow" class="row"><input id="partyInput" maxlength="8" placeholder="Party code" autocomplete="off"><button id="partyBtn" class="ghost">Create code</button></div>
+    <div id="partyNote" class="note">Play with friends: same mode + same party code. Leave it empty to get random teammates.</div>
+    <button id="playBtn" class="big">PLAY ONLINE 🌍</button>
+    <div class="row">
+      <button id="trainBtn" class="ghost">Training (offline vs bots)</button>
+      <button id="qualityBtn" class="ghost">Graphics: HIGH</button>
+      <button id="installBtn" class="ghost hidden">📲 Install app</button>
+    </div>
+    <div class="controls">
+      <div class="desk"><b>PC:</b> WASD move · Mouse aim · Click shoot · Right-click aim · Shift sprint · Space jump · R reload · 1/2/Q switch · E grab · F enter/exit vehicle · H horn · M mute</div>
+      <div class="mob"><b>Phone:</b> Left thumb moves · Drag right side to look · 🔥 shoot · AIM / JUMP / R / ⇄</div>
+    </div>
+    <div class="vols"><label>🎵 Music <input type="range" id="musicVol" min="0" max="1" step="0.05"></label><label>🔫 Sound <input type="range" id="sfxVol" min="0" max="1" step="0.05"></label></div>
+    <div class="tip" id="tip"></div>
+  </div>
+</div>
+
+<div id="lobby" class="overlay hidden">
+  <div class="card">
+    <div class="flag"><span></span><span></span><span></span></div>
+    <h2>LOBBY</h2>
+    <p id="lobbyStatus">Connecting…</p>
+    <p id="lobbyParty" class="note"></p>
+    <div class="stats"><div><b id="lobbyCount">1</b><span>Players waiting</span></div><div><b id="lobbyWait">20</b><span>Drop in (sec)</span></div></div>
+    <p class="blurb">Empty seats get filled with bots, so the match is always 25 players.</p>
+    <button id="goBtn" class="big">START NOW ▶</button>
+    <div class="row"><button id="cancelBtn" class="ghost">Back</button></div>
+  </div>
+</div>
+
+<div id="qcMenu" class="hidden"></div>
+
+<div id="pause" class="overlay hidden"><div class="card"><h2>PAUSED</h2><p>Click to continue</p></div></div>
+
+<div id="end" class="overlay hidden">
+  <div class="card">
+    <div id="place" class="place">#1</div>
+    <h2 id="endTitle">NA YOU WIN AM!</h2>
+    <p id="endSub"></p>
+    <div class="stats"><div><b id="eKills">0</b><span>Kills</span></div><div><b id="eTime">0:00</b><span>Survived</span></div></div>
+    <button id="againBtn" class="big">PLAY AGAIN</button>
+  </div>
+</div>
+
+<script type="module" src="game.js"></script>
+<script>if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('/sw.js');</script>
+</body>
+</html>

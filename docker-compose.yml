@@ -1,0 +1,25 @@
+# AUTO FIRE on one server: the game + Caddy (free automatic HTTPS, needed for voice chat + "Install app").
+# Usage on the server:  DOMAIN=yourname.duckdns.org docker compose up -d --build
+services:
+  game:
+    build: .
+    restart: unless-stopped
+    environment:
+      - PORT=8080
+    expose:
+      - "8080"
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - DOMAIN=${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - game
+volumes:
+  caddy_data:
