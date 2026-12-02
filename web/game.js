@@ -14,7 +14,8 @@ import { CLASSES, CKEYS } from '/shared/world.js';
 import { HALF, WORLD, WEAPONS, WKEYS, ZONE_PHASES, CANOPY, LOCATIONS, NPC_SPOTS, VEHICLES, VKEYS, clamp, groundHeight, pushOut, locationAt, isWater, waterLevel, seatPos } from '/shared/world.js';
 import { Match, MODES } from '/shared/sim.js';
 import { Voice } from './voice.js';
-import { initAudio, playShot, beep, sfx, setLoop, stopLoops, startMusic, stopMusic, duckMusic, setVolume, getVolume, toggleMute } from './audio.js';
+import { S, saveSettings, initSettings, openSettings } from './settings.js';
+import { initAudio, playShot, beep, sfx, setLoop, stopLoops, startMusic, stopMusic, duckMusic, setVolume, getVolume, toggleMute, setMusicStyle, sting } from './audio.js';
 
 // ================================================================ helpers / settings
 const $ = (id) => document.getElementById(id);
@@ -22,11 +23,11 @@ const rnd = (a, b) => a + (b - a) * Math.random();
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 if (isTouch) document.body.classList.add('touch');
-const QLEVELS = ['low', 'high', 'ultra'];
-const QUALITY = QLEVELS.includes(localStorage.getItem('af_quality')) ? localStorage.getItem('af_quality') : isTouch ? 'low' : 'high';
-const HQ = QUALITY !== 'low', ULTRA = QUALITY === 'ultra';
-$('qualityBtn').textContent = `Graphics: ${QUALITY.toUpperCase()}`;
-$('qualityBtn').addEventListener('click', () => { localStorage.setItem('af_quality', QLEVELS[(QLEVELS.indexOf(QUALITY) + 1) % 3]); location.reload(); });
+// graphics come from Settings (preset low / medium / high / ultra, or custom)
+const HQ = S.preset === 'custom' ? S.shadows !== 'off' || S.bloom : S.preset !== 'low', ULTRA = S.preset === 'ultra' || (S.preset === 'custom' && S.ao);
+const K = S.keys;
+$('qualityBtn').textContent = '⚙ Settings';
+$('qualityBtn').addEventListener('click', () => openSettings(false));
 $('nameInput').value = localStorage.getItem('af_name') || '';
 
 const TIPS = [
@@ -41,16 +42,16 @@ $('tip').textContent = pick(TIPS);
 
 // ================================================================ renderer / sky / light
 const renderer = new THREE.WebGLRenderer({ antialias: HQ, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, HQ ? 2 : 1.25));
+renderer.setPixelRatio(Math.min(devicePixelRatio, HQ ? 2 : 1.25) * S.res);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.8;
-renderer.shadowMap.enabled = HQ;
+renderer.shadowMap.enabled = HQ && S.shadows !== 'off';
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 $('game').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.08, 2000);
+const camera = new THREE.PerspectiveCamera(S.fov, innerWidth / innerHeight, 0.08, 2000);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
@@ -69,32 +70,32 @@ scene.add(makeSky());
   scene.environment = pmrem.fromScene(env, 0, 0.1, 10000).texture;
   scene.environmentIntensity = 0.55;
 }
-scene.fog = new THREE.Fog(0xd8b08a, HQ ? 90 : 60, HQ ? 520 : 300);
+scene.fog = new THREE.Fog(0xd8b08a, (HQ ? 90 : 60) * S.view, (HQ ? 520 : 300) * S.view);
 scene.add(new THREE.HemisphereLight(0xffe8cc, 0x5a3a24, 0.55));
 const sun = new THREE.DirectionalLight(0xffc896, 2.6);
 sun.position.copy(SUN_DIR).multiplyScalar(200);
 scene.add(sun, sun.target);
 if (HQ) {
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(ULTRA ? 4096 : 2048, ULTRA ? 4096 : 2048);
+  sun.castShadow = S.shadows !== 'off';
+  const sm = S.shadows === 'low' ? 1024 : ULTRA ? 4096 : 2048; sun.shadow.mapSize.set(sm, sm);
   Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 450 });
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
 }
 
 let composer = null;
-if (HQ) {
+if (HQ && (S.bloom || S.ao)) {
   const pr = renderer.getPixelRatio();
   const rt = new THREE.WebGLRenderTarget(innerWidth * pr, innerHeight * pr, { samples: ULTRA ? 4 : 2, type: THREE.HalfFloatType });
   composer = new EffectComposer(renderer, rt);
   composer.setPixelRatio(pr); composer.setSize(innerWidth, innerHeight);
   composer.addPass(new RenderPass(scene, camera));
-  if (ULTRA) {
+  if (S.ao) {
     const ao = new GTAOPass(scene, camera, innerWidth, innerHeight);
     ao.updateGtaoMaterial({ radius: 0.8, distanceExponent: 1.6, thickness: 2, scale: 1.1 });
     ao.blendIntensity = 0.75;
     composer.addPass(ao);
   }
-  composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.2, 0.4, 2.2));
+  if (S.bloom) composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.2, 0.4, 2.2));
   composer.addPass(new OutputPass());
 }
 function renderFrame() { if (composer) composer.render(); else renderer.render(scene, camera); }
@@ -1129,6 +1130,7 @@ function onMsg(m) {
       const near = (x, z, r) => Math.hypot(x - camera.position.x, z - camera.position.z) < r;
       const vol = (x, z, r) => clamp(1 - Math.hypot(x - camera.position.x, z - camera.position.z) / r, 0.15, 1);
       const who = m.id === myId ? 'You' : avatars.get(m.id)?.name || '';
+      if (VOICE_LINES[m.k]) { const a = avatars.get(m.id), p = a ? a.root.position : player.pos; if (m.id === myId || near(p.x, p.z, 35) || near(m.x, m.z, 20)) powerCall(m.k); }
       if (m.k === 'thunder') { warnRing(m.x, m.y, m.z, 0x7cc4ff, 0.8); if (near(m.x, m.z, 150)) sfx('rumble', vol(m.x, m.z, 150)); }
       else if (m.k === 'strike') {
         lightning(m.x, m.y, m.z); scareNPCs(m.x, m.z);
@@ -1140,7 +1142,7 @@ function onMsg(m) {
       else if (m.k === 'agbero') { if (near(m.x, m.z, 50)) sfx('dash'); if (m.id === myId) toast('🏃🏾 OWO DA! Run am!', 'gold', 1.6); }
       break;
     }
-    case 'cursed': toast(`🌀 ${m.by} don use Otumokpo on you! You dey dizzy`, 'red', 2.5); break;
+    case 'cursed': powerCall('otumokpo'); toast(`🌀 ${m.by} don use Otumokpo on you! You dey dizzy`, 'red', 2.5); break;
     case 'down': {
       addKillFeed(m.an, m.vn, (m.w === 'zone' ? 'zone' : m.w) + ' ⬇', m.a === myId, m.v === myId);
       if (m.a === myId) { hitMarker(true); toast('You knock am down! Finish am! 💥', 'gold', 1.4); sfx('hit'); }
@@ -1295,25 +1297,25 @@ addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (state !== 'playing') return;
   if (qcOpen && /^Digit[1-6]$/.test(e.code)) { sendQC(+e.code.slice(5) - 1); return; }
-  if (e.code === 'KeyT') toggleQC();
-  if (e.code === 'KeyX' && !e.repeat) usePower();
-  if (e.code === 'KeyG' && !e.repeat) startRevive();
-  if (e.code === 'KeyV' && !e.repeat) talk(true);
+  if (e.code === K.chat) toggleQC();
+  if (e.code === K.power && !e.repeat) usePower();
+  if (e.code === K.revive && !e.repeat) startRevive();
+  if (e.code === K.talk && !e.repeat) talk(true);
   if (e.code === 'Escape') toggleQC(false);
-  if (e.code === 'KeyR') startReload();
+  if (e.code === K.reload) startReload();
   if (e.code === 'Digit1') switchTo(0);
   if (e.code === 'Digit2') switchTo(1);
-  if (e.code === 'KeyQ') switchTo(1 - player.cur);
-  if (e.code === 'KeyE') grabNearby();
-  if (e.code === 'KeyF' && !e.repeat) enterOrExit();
-  if (e.code === 'KeyH' && myVeh && mySeat === 0) sfx('horn');
-  if (e.code === 'KeyM') { $('muteBtn').textContent = toggleMute() ? '🔇' : '🔊'; }
+  if (e.code === K.swap) switchTo(1 - player.cur);
+  if (e.code === K.grab) grabNearby();
+  if (e.code === K.vehicle && !e.repeat) enterOrExit();
+  if (e.code === K.horn && myVeh && mySeat === 0) sfx('horn');
+  if (e.code === K.mute) { $('muteBtn').textContent = toggleMute() ? '🔇' : '🔊'; }
   if (e.code === 'Space') input.jump = true;
 });
 addEventListener('keyup', (e) => {
   keys[e.code] = false;
-  if (e.code === 'KeyG') stopRevive();
-  if (e.code === 'KeyV') talk(false);
+  if (e.code === K.revive) stopRevive();
+  if (e.code === K.talk) talk(false);
 });
 renderer.domElement.addEventListener('mousedown', (e) => {
   if (state !== 'playing') return;
@@ -1330,8 +1332,8 @@ document.addEventListener('pointerlockchange', () => {
 });
 addEventListener('mousemove', (e) => {
   if (state !== 'playing') return;
-  if (locked) look(e.movementX, e.movementY, 0.0022);
-  else if (e.buttons && e.target === renderer.domElement) look(e.movementX, e.movementY, 0.004); // drag-to-aim fallback
+  if (locked) look(e.movementX, e.movementY, 0.0022 * S.sens);
+  else if (e.buttons && e.target === renderer.domElement) look(e.movementX, e.movementY, 0.004 * S.sens); // drag-to-aim fallback
 });
 addEventListener('wheel', () => { if (state === 'playing') switchTo(1 - player.cur); });
 $('pause').addEventListener('click', () => lockPointer());
@@ -1348,13 +1350,14 @@ $('micBtn').addEventListener('click', async () => {
 });
 $('muteBtn').addEventListener('click', () => { initAudio(); $('muteBtn').textContent = toggleMute() ? '🔇' : '🔊'; });
 function look(dx, dy, sens) {
-  const w = player.slots[player.cur], k = player.ads ? (w.key === 'sniper' ? 0.25 : 0.55) : 1;
+  const w = player.slots[player.cur], k = player.ads ? (w.key === 'sniper' ? 0.25 : 0.55) * S.adsSens : 1;
   player.yaw -= dx * sens * k;
-  player.pitch = clamp(player.pitch - dy * sens * k, -1.45, 1.45);
+  player.pitch = clamp(player.pitch - dy * sens * k * (S.invertY ? -1 : 1), -1.45, 1.45);
 }
 const tState = { moveId: null, ox: 0, oy: 0, lookIds: new Map(), fireIds: new Set(), holds: new Map() };
 const stick = $('stick'), knob = $('knob'), touchEl = $('touch');
 touchEl.addEventListener('touchstart', (e) => {
+  if (touchEl.classList.contains('editing')) return;
   e.preventDefault(); initAudio();
   for (const t of e.changedTouches) {
     const btn = t.target.closest && t.target.closest('[data-act]');
@@ -1390,7 +1393,7 @@ touchEl.addEventListener('touchmove', (e) => {
       knob.style.transform = `translate(${dx}px, ${dy}px)`; touchMove.x = dx / max; touchMove.y = dy / max;
     } else if (tState.lookIds.has(t.identifier)) {
       const l = tState.lookIds.get(t.identifier);
-      look(t.clientX - l.x, t.clientY - l.y, 0.0055); l.x = t.clientX; l.y = t.clientY;
+      look(t.clientX - l.x, t.clientY - l.y, 0.0055 * S.tSens); l.x = t.clientX; l.y = t.clientY;
     }
   }
 }, { passive: false });
@@ -1574,14 +1577,14 @@ function updatePlayer(dt) {
     camera.position.set(v.pos.x + Math.sin(player.yaw) * dist * cp, v.pos.y + h - Math.sin(clamp(player.pitch, -1.1, 0.5)) * dist, v.pos.z + Math.cos(player.yaw) * dist * cp);
     if (camera.position.y < groundHeight(camera.position.x, camera.position.z, camera.position.y + 2) + 0.8) camera.position.y += 1.5;
     camera.lookAt(v.pos.x, v.pos.y + 1.6, v.pos.z);
-    if (Math.abs(camera.fov - 75) > 0.1) { camera.fov = 75; camera.updateProjectionMatrix(); }
+    if (Math.abs(camera.fov - S.fov) > 0.1) { camera.fov = S.fov; camera.updateProjectionMatrix(); }
     // camera slowly swings back behind the vehicle while moving
     if (Math.abs(v.speed) > 3) { let d = v.yaw - player.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); player.yaw += d * Math.min(1, dt * 1.5); }
     return;
   }
   camera.position.set(player.pos.x, player.pos.y + (myVeh ? 0.7 : player.downed ? 0.45 : 1.6), player.pos.z);
   camera.rotation.set(player.pitch + (player.pw & 4 ? Math.sin(performance.now() / 180) * 0.08 : 0), player.yaw + (player.pw & 4 ? Math.sin(performance.now() / 260) * 0.12 : 0), player.pw & 4 ? Math.sin(performance.now() / 300) * 0.25 : 0);
-  const targetFov = player.ads ? w.def.zoom : 75;
+  const targetFov = player.ads ? w.def.zoom * S.fov / 75 : S.fov;
   if (Math.abs(camera.fov - targetFov) > 0.1) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix(); }
   if (player.moving && player.onGround && !myVeh) bobT += dt * (sprint ? 13 : 9);
   vmKick = Math.max(0, vmKick - dt * 9);
@@ -1599,7 +1602,7 @@ function spectateCamera(dt) {
 
 // ================================================================ game flow
 function beginPlay(humans) {
-  state = 'playing';
+  state = 'playing'; document.body.classList.add('ingame'); setMusicStyle('tension');
   for (const id of ['menu', 'lobby']) $(id).classList.add('hidden');
   $('hud').classList.remove('hidden');
   if (isTouch) $('touch').classList.remove('hidden');
@@ -1611,7 +1614,7 @@ function beginPlay(humans) {
 }
 function endGame(m) {
   if (state !== 'playing') return;
-  state = 'over'; player.alive = false; spectating = null; $('spectate').classList.add('hidden');
+  state = 'over'; player.alive = false; spectating = null; document.body.classList.remove('ingame'); sting(!!m.won); setMusicStyle('afro'); $('spectate').classList.add('hidden');
   if (voice) { voice.close(); voice = null; } toggleQC(false); $('downedUI').classList.add('hidden'); $('reviveBar').classList.add('hidden');
   document.exitPointerLock?.(); stopLoops();
   $('touch').classList.add('hidden');
@@ -1668,7 +1671,7 @@ addEventListener('pointerdown', () => { if (state === 'menu') { initAudio(); sta
 function prepInput(e) {
   initAudio(); startMusic(1);
   usingMouse = e.pointerType === 'mouse' || (!isTouch && e.pointerType !== 'touch');
-  if (usingMouse) lockPointer(); else document.documentElement.requestFullscreen?.().catch(() => {});
+  if (usingMouse) lockPointer(); else landscape();
 }
 let selCls = CLASSES[localStorage.getItem('af_cls')] ? localStorage.getItem('af_cls') : 'thunder';
 for (const k of CKEYS) {
@@ -1777,7 +1780,7 @@ else { showProfile(null); showAuth(true); }
 
 function startOnline() {
   if (!token) return showAuth(true);
-  mode = 'online';
+  mode = 'online'; setMusicStyle('amapiano');
   $('menu').classList.add('hidden'); $('lobby').classList.remove('hidden');
   $('lobbyStatus').textContent = 'Connecting to server…';
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
@@ -1810,18 +1813,90 @@ $('goBtn').addEventListener('click', () => net && net.send({ t: 'go' }));
 $('cancelBtn').addEventListener('click', () => location.reload());
 $('againBtn').addEventListener('click', () => location.reload());
 
+// ================================================================ settings hooks, touch layout, AUTO FIRE, landscape
+const settingsOpen = () => { const el = $('settings'); return !!el && !el.classList.contains('hidden'); };
+const TOUCH_IDS = ['stick', 'bFire', 'bFire2', 'bAim', 'bJump', 'bReload', 'bSwap', 'bGrab', 'bEnter', 'bRevive', 'bMic', 'bChat', 'bPower', 'bHorn', 'bUp', 'bDown'];
+function applyTouch() {
+  touchEl.style.setProperty('--bs', S.btnSize); touchEl.style.setProperty('--bo', S.btnOpacity);
+  for (const id of TOUCH_IDS) {
+    const el = $(id), p = S.layout[id]; if (!el) continue;
+    Object.assign(el.style, p ? { left: p[0] * 100 + 'vw', top: p[1] * 100 + 'vh', right: 'auto', bottom: 'auto' } : { left: '', top: '', right: '', bottom: '' });
+  }
+}
+function editLayout() { // drag the touch buttons around, then SAVE
+  touchEl.classList.remove('hidden'); touchEl.classList.add('editing');
+  const bar = document.createElement('div'); bar.id = 'layoutBar';
+  bar.innerHTML = '<span>✋ Drag the buttons where you like them</span><button id="lySave">SAVE</button><button id="lyReset" class="ghost">Reset</button>';
+  document.body.appendChild(bar);
+  let drag = null;
+  const down = (e) => { const el = e.target.closest('.tb, #stick'); if (!el) return; e.preventDefault(); const r = el.getBoundingClientRect(); drag = { el, dx: e.clientX - r.left, dy: e.clientY - r.top }; el.setPointerCapture?.(e.pointerId); };
+  const move = (e) => { if (!drag) return; const x = clamp(e.clientX - drag.dx, 0, innerWidth - 40), y = clamp(e.clientY - drag.dy, 0, innerHeight - 40); Object.assign(drag.el.style, { left: x + 'px', top: y + 'px', right: 'auto', bottom: 'auto' }); };
+  const up = () => { if (drag) { const r = drag.el.getBoundingClientRect(); S.layout[drag.el.id] = [r.left / innerWidth, r.top / innerHeight]; } drag = null; };
+  touchEl.addEventListener('pointerdown', down); addEventListener('pointermove', move); addEventListener('pointerup', up);
+  const finish = () => { touchEl.removeEventListener('pointerdown', down); removeEventListener('pointermove', move); removeEventListener('pointerup', up); bar.remove(); touchEl.classList.remove('editing'); touchEl.classList.add('hidden'); applyTouch(); openSettings(false); };
+  $('lySave').onclick = () => { saveSettings(); finish(); };
+  $('lyReset').onclick = () => { S.layout = {}; saveSettings(); finish(); };
+}
+initSettings({
+  applyTouch, editLayout,
+  changed: (k) => { if (k === 'music' || k === 'sfx') { initAudio(); setVolume(k, S[k]); $(k === 'music' ? 'musicVol' : 'sfxVol').value = S[k]; } if (k === 'btnSize' || k === 'btnOpacity') applyTouch(); },
+  closed: () => { if (state === 'playing' && usingMouse) lockPointer(); },
+});
+applyTouch();
+$('setBtn').addEventListener('click', () => { document.exitPointerLock?.(); openSettings(state === 'playing'); });
+$('pauseSet').addEventListener('click', (e) => { e.stopPropagation(); openSettings(true); });
+let autoT = 0, autoFiring = false;
+function autoFire(dt) { // phones: AUTO FIRE shoots while the crosshair is on an enemy
+  if (!S.autoFire || state !== 'playing' || !player.alive || player.downed || myVeh) { if (autoFiring) { autoFiring = false; input.fire = tState.fireIds.size > 0; } return; }
+  if ((autoT -= dt) > 0) return;
+  autoT = 0.1;
+  camera.getWorldDirection(_dir); raycaster.set(camera.position, _dir); raycaster.far = player.slots[player.cur].def.range * 0.8;
+  const h = raycaster.intersectObjects(hitTargets, false)[0];
+  const on = !!(h && h.object.userData.av && h.object.userData.av.alive);
+  if (on !== autoFiring) { autoFiring = on; input.fire = on || tState.fireIds.size > 0; }
+}
+function landscape() { // phones: fullscreen + lock to landscape like CoD Mobile
+  if (!isTouch) return;
+  const de = document.documentElement;
+  (de.requestFullscreen ? de.requestFullscreen({ navigationUI: 'hide' }) : Promise.reject()).catch(() => {}).finally(() => screen.orientation?.lock?.('landscape').catch(() => {}));
+}
+// power voice lines: speech + big callout
+const VOICE_LINES = {
+  thunder: ['Thunder fire you intensively!', 0.8, 0.95], ogun: ['Ogun kill you!', 0.6, 0.9], juju: ['Juju don blind your eye!', 1.2, 1],
+  otumokpo: ['Otumokpo don scatter your head!', 0.7, 0.85], mamaput: ['Mama Put say chop and recover!', 1.4, 1.05], agbero: ['Owo da! Clear road!', 1, 1.2],
+};
+let ttsVoice = null;
+function pickVoice() {
+  const vs = speechSynthesis.getVoices(); if (!vs.length) return;
+  for (const lang of ['en-NG', 'en-GB', 'en-ZA', 'en-US']) { ttsVoice = vs.find((v) => v.lang.replace('_', '-') === lang); if (ttsVoice) break; }
+  ttsVoice ||= vs.find((v) => v.lang.startsWith('en')) || null;
+}
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.addEventListener?.('voiceschanged', pickVoice); }
+let lastCall = 0;
+function powerCall(cls) {
+  const L = VOICE_LINES[cls]; if (!L) return;
+  const el = $('callout'); el.textContent = L[0].toUpperCase(); el.className = 'show ' + cls; clearTimeout(el._t); el._t = setTimeout(() => (el.className = ''), 1800);
+  if (!('speechSynthesis' in window) || S.voice <= 0 || performance.now() - lastCall < 1200) return;
+  lastCall = performance.now();
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(L[0]); if (ttsVoice) u.voice = ttsVoice;
+  u.pitch = L[1]; u.rate = L[2]; u.volume = S.voice; speechSynthesis.speak(u);
+}
+
 // ================================================================ main loop
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
+  if (S.fps && now - last < 1000 / S.fps - 2) return;
   const dt = Math.min((now - last) / 1000, 0.05); last = now;
   const unlocked = state === 'playing' && usingMouse && !locked && !lockFailed && !isTouch && player.alive;
   $('pause').classList.toggle('hidden', !unlocked);
-  tick(dt, now, unlocked && mode === 'local');
+  tick(dt, now, (unlocked || settingsOpen()) && mode === 'local');
   renderFrame();
 }
 function tick(dt, now, paused = false) {
   const t = now / 1000;
+  autoFire(dt);
   if (state === 'playing' || state === 'over') {
     if (mode === 'local' && !paused && localMatch.state === 'playing') {
       localAcc += dt;
@@ -1838,7 +1913,7 @@ function tick(dt, now, paused = false) {
       if (a.model && a.deadT <= 12) { // draw only characters that are on screen and not too far
         _sph.center.copy(a.root.position); _sph.center.y += 1;
         const d = a.root.position.distanceTo(camera.position);
-        a.root.visible = !a.hideInVeh && !(a.invis && !a.mate && d > 4) && d < (HQ ? 230 : 120) && _frustum.intersectsSphere(_sph);
+        a.root.visible = !a.hideInVeh && !(a.invis && !a.mate && d > 4) && d < (HQ ? 230 : 120) * S.view && _frustum.intersectsSphere(_sph);
         if (a.speedy && a.root.visible && Math.random() < dt * 12) puff(a.root.position.clone().setY(a.root.position.y + 0.2), 0xc9a27a, 0.6);
         const sh = HQ && d < 45; if (a.castsShadow !== sh) { a.castsShadow = sh; a.model.traverse((o) => { if (o.isMesh) o.castShadow = sh; }); }
       } else if (a.hideInVeh) a.root.visible = false;

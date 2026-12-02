@@ -208,7 +208,6 @@ body.touch #power { bottom: auto; top: calc(56px + env(safe-area-inset-top)); }
 
 /* ---------- multiplayer arena modes ---------- */
 .modes.prim button { padding: 7px 10px; font-size: 12px; }
-#scoreBtn { position: absolute; top: 56px; right: 12px; z-index: 6; width: 40px; height: 40px; border-radius: 10px; border: 1px solid rgba(255,255,255,.3); background: rgba(0,0,0,.45); color: #fff; font-size: 18px; pointer-events: auto; }
 #scoreboard { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 20; min-width: min(520px, 92vw); max-height: 80vh; overflow: auto; padding: 14px; border-radius: 14px; background: rgba(5,15,10,.92); border: 1px solid rgba(255,255,255,.2); color: #fff; pointer-events: auto; }
 #scoreboard h3 { margin: 0 0 8px; text-align: center; letter-spacing: 1px; }
 #scoreboard table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -216,3 +215,36 @@ body.touch #power { bottom: auto; top: calc(56px + env(safe-area-inset-top)); }
 #scoreboard tr.me td { color: #ffd34d; font-weight: 800; } #scoreboard tr.t1 td:first-child { border-left: 3px solid #3ddc84; } #scoreboard tr.t2 td:first-child { border-left: 3px solid #ff5252; }
 #respawnTxt { position: absolute; left: 50%; top: 38%; transform: translateX(-50%); font-size: 30px; font-weight: 900; color: #fff; text-shadow: 0 2px 8px #000; z-index: 15; text-align: center; }
 #respawnTxt { white-space: pre-line; }
+
+/* ---------- settings, touch layout, landscape, callouts ---------- */
+#settings { z-index: 70; }
+.card.settings { text-align: left; } .card.settings h2 { text-align: center; }
+.sbody { margin: 8px 0; }
+.srow { display: grid; grid-template-columns: 1fr 1.1fr 52px; align-items: center; gap: 10px; padding: 7px 4px; border-bottom: 1px solid rgba(255,255,255,.07); font-size: 14px; }
+.srow input[type=checkbox] { justify-self: start; width: 22px; height: 22px; }
+.srow select { grid-column: 2 / 4; padding: 6px; border-radius: 8px; background: #10251a; color: #fff; border: 1px solid rgba(255,255,255,.25); }
+.srow b { font-size: 12px; color: #ffd34d; text-align: right; }
+.keys { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0; }
+.kbtn { display: flex; justify-content: space-between; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.05); color: #dfe; cursor: pointer; font-size: 12px; }
+.kbtn b { color: #ffd34d; }
+#touch .tb, #touch #stick { opacity: var(--bo, .9); transform: scale(var(--bs, 1)); transform-origin: center; }
+#touch.editing { z-index: 80; background: rgba(0,0,0,.35); }
+#touch.editing .tb, #touch.editing #stick { display: block !important; pointer-events: auto; outline: 2px dashed #ffd34d; cursor: move; }
+#layoutBar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 90; display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-radius: 12px; background: rgba(10,30,20,.95); color: #fff; font-weight: 700; }
+#layoutBar button { padding: 7px 12px; border-radius: 8px; border: 0; background: #3ddc84; color: #032; font-weight: 900; }
+#layoutBar button.ghost { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.3); }
+#rotate { display: none; position: fixed; inset: 0; z-index: 95; background: #06140d; color: #fff; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; }
+#rotate div { font-size: 64px; animation: rot 1.6s ease-in-out infinite; } #rotate b { font-size: 24px; } #rotate span { color: #9fe0bd; }
+@keyframes rot { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+@media (orientation: portrait) { body.touch.ingame #rotate { display: flex; } }
+#callout { position: absolute; left: 50%; top: 24%; transform: translateX(-50%) scale(.6); z-index: 12; font-size: clamp(22px, 4.5vw, 52px); font-weight: 900; letter-spacing: 1px; color: #fff; text-align: center; opacity: 0; pointer-events: none;
+  text-shadow: 0 0 18px var(--cc, #ffd34d), 0 3px 0 #000; transition: opacity .2s, transform .25s cubic-bezier(.2,1.6,.4,1); white-space: nowrap; }
+#callout.show { opacity: 1; transform: translateX(-50%) scale(1); }
+#callout.thunder { --cc: #7cc4ff; } #callout.ogun { --cc: #ff8a00; } #callout.juju { --cc: #b14cff; } #callout.otumokpo { --cc: #8338ec; } #callout.mamaput { --cc: #ffb703; } #callout.agbero { --cc: #3ddc84; }
+body.touch #callout { top: 30%; }
+.card.settings { background: rgba(6,20,13,.97); }
+#hudBtns { display: none; position: fixed; z-index: 25; top: calc(170px + env(safe-area-inset-top)); right: calc(60px + env(safe-area-inset-right)); gap: 6px; }
+body.ingame #hudBtns { display: flex; }
+body.touch #hudBtns { top: calc(140px + env(safe-area-inset-top)); right: auto; left: calc(52px + env(safe-area-inset-left)); }
+#hudBtns button { background: rgba(0,0,0,.45); border: 0; border-radius: 8px; color: #fff; font-size: 16px; padding: 4px 8px; cursor: pointer; }
+#hudBtns button.hidden { display: none; }

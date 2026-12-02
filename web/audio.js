@@ -143,8 +143,35 @@ const SHAKE = [1, 0.4, 0.7, 0.4, 1, 0.4, 0.7, 0.5, 1, 0.4, 0.7, 0.4, 1, 0.5, 0.8
 const PLUCK = [0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1];
 const MEL = [76, 74, 72, 74, 76, 79, 76, 74, 72, 69, 72, 74, 76, 74, 72, 69];
 const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
-let musicOn = false, nextT = 0, step = 0, timer = null, musicDuck = 1, intensity = 1;
+let musicOn = false, nextT = 0, step = 0, timer = null, musicDuck = 1, intensity = 1, style = 'afro';
+export function setMusicStyle(st) { style = st; }
+// menu: Afrobeats (syncopated kick, agogo bell, highlife guitar). match: low tension bed.
+const AKICK = [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0], BELL = [1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0];
+const GTR = [0, 2, 1, 2, 0, 1, 2, 1, 0, 2, 1, 2, 1, 0, 2, 1];
+function afroStep(s, t, M) {
+  const bar = Math.floor(s / 16) % 4, i = s % 16, chord = [[62, 66, 69], [59, 62, 66], [55, 59, 62], [57, 61, 64]][bar];
+  if (AKICK[i]) tone(t, 0.28, { freq: 110, endFreq: 45, gain: 0.85, ...M });
+  if (i === 4 || i === 12) noise(t, 0.14, { type: 'bandpass', freq: 2200, q: 0.9, gain: 0.4, ...M });
+  if (BELL[i]) tone(t, 0.09, { type: 'triangle', freq: i % 4 === 0 ? 1320 : 990, gain: 0.07, ...M });
+  noise(t, 0.04, { type: 'highpass', freq: 8000, gain: 0.12 * SHAKE[i], ...M });
+  if (i % 2 === 0 || i === 7 || i === 15) tone(t, 0.18, { type: 'square', freq: midi(chord[GTR[i]] + 12), gain: 0.035, filter: 2400, ...M });
+  if (i === 0 || i === 6 || i === 10) tone(t, 0.4, { type: 'triangle', freq: midi(chord[0] - 24), gain: 0.5, filter: 700, ...M });
+}
+function tensionStep(s, t, M) {
+  const i = s % 16, bar = Math.floor(s / 16) % 4;
+  if (i === 0) tone(t, STEP * 16, { type: 'sawtooth', freq: midi([38, 38, 36, 41][bar]), gain: 0.07, filter: 260, attack: 0.6, ...M });
+  if (i === 0 || i === 3) tone(t, 0.25, { freq: 70, endFreq: 40, gain: 0.5, ...M }); // heartbeat
+  if (i % 4 === 2) noise(t, 0.03, { type: 'highpass', freq: 9000, gain: 0.06, ...M });
+}
+export function sting(win) { // victory / defeat sting
+  if (!ctx) return;
+  const t = ctx.currentTime + 0.05, M = { bus: sfxBus };
+  const notes = win ? [67, 71, 74, 79, 83] : [62, 61, 58, 55];
+  notes.forEach((n, k) => tone(t + k * 0.13, win && k === notes.length - 1 ? 0.9 : 0.3, { type: 'triangle', freq: midi(n), gain: 0.22, ...M }));
+}
 function scheduleStep(s, t) {
+  if (style === 'afro') return afroStep(s, t, { bus: musicBus });
+  if (style === 'tension') return tensionStep(s, t, { bus: musicBus });
   const bar = Math.floor(s / 16) % 4, i = s % 16, chord = CHORDS[bar], M = { bus: musicBus };
   if (KICK[i]) tone(t, 0.32, { freq: 120, endFreq: 42, gain: 0.9, ...M });
   if (CLAP[i] && intensity > 0.3) noise(t, 0.16, { type: 'bandpass', freq: 1600, q: 1.2, gain: 0.45, ...M });
