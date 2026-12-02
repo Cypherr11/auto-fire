@@ -3,7 +3,7 @@
 // vehicles, bots and kills. Each human's game sends its own position + shots; the match checks them.
 import {
   WEAPONS, WKEYS, LOOT_PLAN, ZONE_PHASES, BOT_NAMES, MAX_PLAYERS, HALF, clamp, groundHeight, pushOut, lineOfSight, freeSpot,
-  VEHICLES, VKEYS, VEHICLE_SPAWNS, waterLevel, seatPos, CLASSES, CKEYS, ABOKI_SPOTS, SHOP,
+  VEHICLES, VKEYS, VEHICLE_SPAWNS, waterLevel, seatPos, CLASSES, CKEYS, ABOKI_SPOTS, SHOP, WORLD,
 } from './world.js';
 
 const rnd = (a, b) => a + (b - a) * Math.random();
@@ -108,7 +108,14 @@ export class Match {
         else { m.pos = { x: clamp(o.x + rnd(-8, 8), -HALF + 3, HALF - 3), y: rnd(120, 160), z: clamp(o.z + rnd(-8, 8), -HALF + 3, HALF - 3) }; m.drop = o; }
       }
     });
-    if (!A) for (const [type, n] of Object.entries(LOOT_PLAN)) for (let i = 0; i < n; i++) { const s = freeSpot(0.8); this.spawnLoot(type, s.x, 0, s.z); }
+    if (!A) { // about half the loot waits inside buildings (like CoD), the rest lies around outside
+      const inside = WORLD.lootSpots.slice().sort(() => Math.random() - 0.5);
+      for (const [type, n] of Object.entries(LOOT_PLAN)) for (let i = 0; i < n; i++) {
+        const sp = Math.random() < 0.55 && inside.length ? inside.pop() : null;
+        if (sp) this.spawnLoot(type, sp.x + rnd(-0.4, 0.4), sp.y, sp.z + rnd(-0.4, 0.4));
+        else { const s = freeSpot(0.8); this.spawnLoot(type, s.x, groundHeight(s.x, s.z, 80), s.z); }
+      }
+    }
     this.newLoot = [];
     let vid = 1;
     for (const sp of A ? [] : VEHICLE_SPAWNS) {

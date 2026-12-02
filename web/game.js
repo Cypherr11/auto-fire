@@ -11,6 +11,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { CLASSES, CKEYS, WEAPON_CATS, ABOKI_SPOTS, SHOP } from '/shared/world.js';
+import { terrainH, onRoad } from '/shared/world.js';
 import { HALF, WORLD, WEAPONS, WKEYS, ZONE_PHASES, CANOPY, LOCATIONS, NPC_SPOTS, VEHICLES, VKEYS, clamp, groundHeight, pushOut, locationAt, isWater, waterLevel, seatPos } from '/shared/world.js';
 import { Match, MODES } from '/shared/sim.js';
 import { Voice } from './voice.js';
@@ -217,6 +218,7 @@ function signTexture([title, sub, bg, fg]) {
   }, false);
 }
 for (const p of WORLD.parts) {
+  if (p.k === 'box' && p.list === 'road') continue; // roads are painted onto the terrain
   if (p.k === 'box') {
     const g = new THREE.BoxGeometry(p.w, p.h, p.d);
     if (p.windows) {
@@ -258,11 +260,12 @@ for (const p of WORLD.parts) {
     g.translate((_v1.x + _v2.x) / 2, (_v1.y + _v2.y) / 2, (_v1.z + _v2.z) / 2);
     lists.plain.push(colorize(g, p.color));
   } else if (p.k === 'palm') {
-    const trunk = new THREE.CylinderGeometry(0.16, 0.28, p.h, 7); trunk.translate(p.x, p.h / 2, p.z);
+    const py = p.y || 0;
+    const trunk = new THREE.CylinderGeometry(0.16, 0.28, p.h, 7); trunk.translate(p.x, py + p.h / 2, p.z);
     lists.plain.push(colorize(trunk, 0x7a5230));
     for (const r of p.rots) {
       const leaf = new THREE.ConeGeometry(0.55, 3.6, 4);
-      leaf.scale(1, 1, 0.35); leaf.rotateZ(Math.PI / 2.2); leaf.translate(1.6, -0.3, 0); leaf.rotateY(r); leaf.translate(p.x, p.h, p.z);
+      leaf.scale(1, 1, 0.35); leaf.rotateZ(Math.PI / 2.2); leaf.translate(1.6, -0.3, 0); leaf.rotateY(r); leaf.translate(p.x, py + p.h, p.z);
       lists.plain.push(colorize(leaf, 0x2f8f3a));
     }
   } else if (p.k === 'sign') {
@@ -276,6 +279,24 @@ for (const p of WORLD.parts) {
   }
 }
 const worldMeshes = [];
+{ // terrain: hills + valleys, grass / sand / asphalt painted with vertex colours
+  const size = HALF * 2 + 90, seg = HQ ? 200 : 140;
+  const tg = new THREE.PlaneGeometry(size, size, seg, seg); tg.rotateX(-Math.PI / 2);
+  const pos = tg.attributes.position, cols = new Float32Array(pos.count * 3), c = new THREE.Color();
+  const grass = [new THREE.Color(0x5d8f3a), new THREE.Color(0x77984a), new THREE.Color(0x4e7a33)], sand = new THREE.Color(0xd9c08c), road = new THREE.Color(0x3b3b3e), dirt = new THREE.Color(0x9a7b54);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i), y = terrainH(x, z);
+    pos.setY(i, y);
+    const e = Math.max(Math.abs(x), Math.abs(z)), n = Math.sin(x * 0.31) * Math.cos(z * 0.27) * 0.5 + 0.5;
+    if (onRoad(x, z)) c.copy(road).offsetHSL(0, 0, (n - 0.5) * 0.04);
+    else if (e > HALF - 14 || y < 0.5) c.copy(sand).lerp(dirt, n * 0.25);
+    else { c.copy(grass[0]).lerp(grass[1], n).lerp(grass[2], clamp((y - 8) / 14, 0, 0.8)); if (onRoad(x, z, 1.5)) c.lerp(dirt, 0.6); }
+    cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
+  }
+  tg.setAttribute('color', new THREE.BufferAttribute(cols, 3)); tg.computeVertexNormals();
+  const tm = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
+  tm.receiveShadow = HQ; scene.add(tm); worldMeshes.push(tm);
+}
 function addWorldMesh(geos, mat, shadows = true) {
   if (!geos.length) return;
   const m = new THREE.Mesh(mergeGeometries(geos), mat);
@@ -2019,7 +2040,7 @@ function buildKiosks() {
   const table = new THREE.BoxGeometry(1.8, 0.9, 0.9), pole = new THREE.CylinderGeometry(0.04, 0.04, 2.4, 6), umb = new THREE.ConeGeometry(1.6, 0.6, 8, 1, true);
   const wood = std(0x8b5a2b), cols = [0xffb703, 0x008751, 0xe63946, 0x3a86ff];
   ABOKI_SPOTS.forEach((a, i) => {
-    const g = new THREE.Group(), y = groundHeight(a.x, a.z, 40);
+    const g = new THREE.Group(), y = groundHeight(a.x, a.z, 80);
     const t = new THREE.Mesh(table, wood); t.position.y = 0.45; t.castShadow = HQ;
     const p = new THREE.Mesh(pole, std(0x333333)); p.position.y = 1.2;
     const u = new THREE.Mesh(umb, std(cols[i % cols.length], { side: THREE.DoubleSide })); u.position.y = 2.5;

@@ -127,3 +127,29 @@ New npm package: `pg@8` (MIT), for Postgres.
 3. Connect the Voice volume to WebRTC audio; move the mute button above the touch layer.
 4. Arm IK / proper aim animations for the realistic model, or swap to an animation set that has shooting clips.
 5. More arena maps (Lekki beach, Third Mainland bridge) and a Gun Game mode.
+
+---
+
+# Update — v0.8 (evening of 2 Dec, owner's feedback)
+
+| Request | What I built |
+|---|---|
+| Hills and valleys everywhere, not flat | New `terrainH(x,z)` in `shared/world.js`: rolling hills everywhere, four big hills (Radio Hill ~25 m), and a creek valley. Landmarks sit on flat pads that blend into the slopes, and the coast slopes into the sea. Bots, vehicles, loot and players all use it. Hills also block bullets and bot line of sight. |
+| Buildings not clustered; landmarks like CoD Isolated | New island layout with 15 named places spread out, linked by 8 roads, with forests on the hills between them. The places: Freedom Square (statue + shops), Eko Central (towers), Fort Lion Barracks (walls, watchtowers, hangar, helipad), Oja Market (stall rows), Radio Hill (lattice tower), National Stadium, Lekki Estate, Bar Beach, Makoko Creek (pond + boat), Ojota Motor Park, Ofada Farm (fields, barns, silo), Mobil Junction, Ikoyi Villa, Old Town, Agege Village. There are also lone farmhouses out in the hills. |
+| Enter all buildings | Every house, shop, barracks, villa, shack and barn is hollow, with a doorway (and an inner room on bigger ones). Two- and three-storey buildings have stairs and upper floors. The downtown towers, stadium stands and silo stay solid. |
+| Hard to find guns | Loot is about 2.4× what it was, and about 55% of it is placed **inside buildings** (152 loot spots). Every weapon has a coloured light beam. |
+| Bots too aggressive | Only ~3 in 10 bots are aggressive (5 in 10 in TDM/FFA). The rest notice you at 32 m instead of 75 m, react 2× slower, aim 40% worse and fire 1.6× slower. Crouching and prone players are harder for bots to hit. |
+| Crouch / slide / lie down | **C** crouches; **C while sprinting** slides; **Z** goes prone. On phones there are **⤓** and **PRONE** buttons. Other players see your stance, and the hitboxes follow it. |
+| Shotguns, assault rifles, launchers, melee… | 17 weapons. The ✅ items are new tonight. **Pistols:** Eko 9, Oga Deagle ✅. **SMGs:** Okada SMG, Area Boy Uzi ✅. **Shotguns:** Naija Pump, Double Wahala ✅. **Assault rifles:** Lagos-47, Eko M4 ✅, Agbada LMG ✅. **Snipers:** Long Bridge, Third Mainland DMR ✅. **Launcher:** Oyinbo RPG ✅ (explosion, damage checked on the server). **Melee** ✅: Broken Bottle, Kitchen Knife, Juju Dagger, 2by2 Wood, Cutlass. |
+| Gun collection | **🔫 ARMORY** screen: every weapon grouped by class, with damage, fire-rate and range bars. |
+| Cash + Aboki | 60 cash bundles (₦50–200) lie around the island. An **Aboki kiosk** (🛒 umbrella stall) stands near all 15 places. Press **B** or tap 🛒 to buy Agbo, an Ankara vest, ammo, or weapons from ₦150 (Cutlass) to ₦1200 (RPG). Battle Royale only. |
+| Black players, CoD-operator look | Toon characters (Low graphics) already have dark-skin tones. On Medium and above, the realistic soldier is a fully armoured operator: its helmet visor covers the face, so skin tone doesn't show (see the suggestions below). |
+| Thunder text / Ogun line | Thunder's power is now **"Thunder Fire You"**. The callout reads "THUNDER FIRE YOU..." and the voice says "Thunder fire you!". Ogun's power is **"My Body Na Iron"**, with the voice line "My body na iron!". |
+| Page too congested, want a nice design | New menu: a side rail with the logo, profile and navigation (PLAY / LOADOUT / ARMORY / FRIENDS / SETTINGS) over the live city flyover. A frosted panel shows the mode tiles and a big PLAY button. The power choice and primary weapon moved to LOADOUT, and volume sliders and long control text moved to Settings. Tested on desktop and in phone landscape. |
+
+Tested: headless Solo / Squad / TDM matches run to completion on the new island. A physics test walks through a villa doorway, climbs the stairs to 3.2 m and walks the upper floor. A hill blocks line of sight. A cash pickup, a buy (RPG), an RPG splash kill and a knife hit all work. The 15 account/friends/party API checks pass. No console errors.
+
+**Not verified:** how the new terrain feels on a real low-end phone. The terrain mesh is 140×140 cells on Low and 200×200 on Medium and up. A shot raycast against it costs a little more CPU.
+
+## ⚠️ Live deploy is stuck on v0.6
+None of tonight's pushes went live. https://autofire-naija.onrender.com still serves v0.6 (`/api/register` returns "Not found"), and GitHub has all the commits. The most likely cause is that the Blueprint change (`render.yaml` now adds a Postgres database) is waiting for approval, or failed, in Render. Please open the Render dashboard → **Blueprints** → approve/sync, or check **autofire-naija → Events** for a failed build. If the free Postgres can't be created (one per account), remove the `databases:` block and the `DATABASE_URL` env var from `render.yaml`. The game then falls back to a JSON file, and accounts reset on each deploy. I couldn't sign in to Render myself.

@@ -1,6 +1,6 @@
 // AUTO FIRE offline cache: after the first visit, 3D models + the 3D engine load from the phone,
 // so a match only uses data for the game itself (positions, shots), not re-downloading files.
-const CACHE = 'autofire-v08b';
+const CACHE = 'autofire-v08c';
 const CORE = ['/', '/index.html', '/style.css', '/game.js', '/audio.js', '/voice.js', '/settings.js', '/shared/world.js', '/shared/sim.js', '/manifest.webmanifest',
   '/models/soldier.glb', '/models/enemy.glb', '/models/hazmat.glb', '/models/pistol.glb', '/models/smg.glb', '/models/shotgun.glb', '/models/rifle.glb', '/models/sniper.glb'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting())); });
