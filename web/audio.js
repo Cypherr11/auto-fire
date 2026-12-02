@@ -44,6 +44,7 @@ function tone(t, dur, { type = 'sine', freq = 440, endFreq = null, gain = 0.3, b
 
 // ---------------------------------------------------------------- weapons + UI sounds
 const GUN = { pistol: [2600, 0.16, 0.9], smg: [3400, 0.11, 0.75], rifle: [2000, 0.2, 1], shotgun: [1200, 0.42, 1.2], sniper: [900, 0.7, 1.3] };
+Object.assign(GUN, { deagle: [1800, 0.22, 1.1], uzi: [3800, 0.09, 0.65], dbarrel: [1000, 0.5, 1.35], m4: [2300, 0.17, 0.95], lmg: [1700, 0.22, 1.05], dmr: [1200, 0.45, 1.2], rpg: [500, 0.9, 1.5] });
 export function playShot(kind, v = 1) {
   if (!ctx || v < 0.02) return;
   const [freq, dur, punch] = GUN[kind] || GUN.pistol, t = ctx.currentTime;

@@ -3,7 +3,7 @@
 // vehicles, bots and kills. Each human's game sends its own position + shots; the match checks them.
 import {
   WEAPONS, WKEYS, LOOT_PLAN, ZONE_PHASES, BOT_NAMES, MAX_PLAYERS, HALF, clamp, groundHeight, pushOut, lineOfSight, freeSpot,
-  VEHICLES, VKEYS, VEHICLE_SPAWNS, waterLevel, seatPos, CLASSES, CKEYS,
+  VEHICLES, VKEYS, VEHICLE_SPAWNS, waterLevel, seatPos, CLASSES, CKEYS, ABOKI_SPOTS, SHOP,
 } from './world.js';
 
 const rnd = (a, b) => a + (b - a) * Math.random();
@@ -16,7 +16,7 @@ export const MODES = { solo: 1, duo: 2, squad: 4, tdm: 6, ffa: 1 };
 // Multiplayer arena modes: compact circle around Freedom Square / Old Town, respawns, loadouts, no loot/zone
 export const ARENAS = { tdm: { teams: 2, goal: 50, time: 480 }, ffa: { teams: 10, goal: 25, time: 480 } };
 export const ARENA_R = 84, RESPAWN_T = 4;
-export const PRIMARIES = ['rifle', 'smg', 'shotgun', 'sniper'];
+export const PRIMARIES = ['rifle', 'm4', 'lmg', 'smg', 'uzi', 'shotgun', 'dbarrel', 'sniper', 'dmr'];
 const VBOUND = HALF + 140; // vehicles (boats, choppers) may leave the island a bit
 
 function newEnt(id, name, human, party = '') {
@@ -84,7 +84,7 @@ export class Match {
     // 3) bots fill the empty seats
     const used = new Set(humans.map((h) => h.name));
     const names = BOT_NAMES.filter((n) => !used.has(n)).sort(() => Math.random() - 0.5);
-    const newBot = () => { const id = this.nextId++, b = newEnt(id, names.pop() || `Bot${id}`, false); b.cls = CKEYS[Math.floor(Math.random() * CKEYS.length)]; b.abCd = rnd(5, 20); this.ents.set(id, b); return b; };
+    const newBot = () => { const id = this.nextId++, b = newEnt(id, names.pop() || `Bot${id}`, false); b.cls = CKEYS[Math.floor(Math.random() * CKEYS.length)]; b.abCd = rnd(5, 20); b.aggro = Math.random() < (this.arena ? 0.5 : 0.3) /* only ~3 in 10 bots hunt hard */; this.ents.set(id, b); return b; };
     let count = humans.length;
     for (const t of teams) while (t.length < ts && count < total) { t.push(newBot()); count++; }
     while (count < total) { const t = []; for (let i = 0; i < ts && count < total; i++) { t.push(newBot()); count++; } teams.push(t); }
@@ -182,10 +182,11 @@ export class Match {
       if (e.vid) return; // in a vehicle: position comes from the seat
       e.pos.x = clamp(num(m.x, e.pos.x), -HALF, HALF); e.pos.z = clamp(num(m.z, e.pos.z), -HALF, HALF);
       e.pos.y = clamp(num(m.y, e.pos.y), -1, 200);
-      e.landed = !!m.landed; e.moving = !!m.moving;
+      e.landed = !!m.landed; e.moving = !!m.moving; e.st = m.st === 1 || m.st === 2 ? m.st : 0;
       if (this.arena) this.clampArena(e.pos);
     } else if (m.t === 'f') this.onFire(e, m);
     else if (m.t === 'p') this.onPickup(e, m);
+    else if (m.t === 'buy') this.onBuy(e, m);
     else if (m.t === 'enter') this.enterVehicle(e, m.v);
     else if (m.t === 'exit') this.leaveVehicle(e, true);
     else if (m.t === 'vs') this.onVehicleState(e, m);
@@ -200,12 +201,23 @@ export class Match {
     const f = Array.isArray(m.f) ? m.f.slice(0, 3).map((v) => num(v)) : [e.pos.x, e.pos.y + 1.5, e.pos.z];
     const to = Array.isArray(m.to) ? m.to.slice(0, 3).map((v) => num(v)) : f;
     this.send(null, { t: 'shot', id: e.id, w: def.key, f, to });
+    if (def.splash) { // launcher: explosion where the rocket lands
+      const c = { x: to[0], y: to[1], z: to[2] };
+      if (Math.hypot(c.x - e.pos.x, c.z - e.pos.z) > def.range + 6) return;
+      this.send(null, { t: 'fx', k: 'boom', id: e.id, x: r2(c.x), y: r2(c.y), z: r2(c.z) });
+      for (const v of this.ents.values()) {
+        if (!v.alive || !v.landed) continue;
+        const d = Math.hypot(v.pos.x - c.x, v.pos.y + 1 - c.y, v.pos.z - c.z);
+        if (d < def.splash) this.damage(v, def.dmg * (1 - d / def.splash) * (v === e ? 0.4 : 1), v === e ? ZONE : e, false, def.name);
+      }
+      return;
+    }
     const hits = Array.isArray(m.hits) ? m.hits.slice(0, def.pellets) : [];
     for (const h of hits) {
       const v = this.ents.get(h && h.id);
       if (!v || v === e || !v.alive || !v.landed) continue;
       const d = dist2d(e.pos, v.pos);
-      if (d > def.range + 6) continue;
+      if (d > def.range + (def.melee ? 1.2 : 6)) continue;
       if (d > 4 && !v.vid && !e.vid && !lineOfSight(e.pos, v.pos)) continue;
       let dmg = def.dmg * (h.head ? 2 : 1);
       if (def.pellets > 1) dmg *= clamp(1.15 - d / def.range, 0.15, 1);
@@ -220,9 +232,22 @@ export class Match {
     if (WEAPONS[t]) {
       if (m.drop && m.drop !== 'pistol' && e.owned.has(m.drop) && m.drop !== t) { e.owned.delete(m.drop); this.spawnLoot(m.drop, e.pos.x + 1, e.pos.y, e.pos.z); }
       e.owned.add(t);
-    } else if (t === 'medkit') { if (e.hp >= 100) return; e.hp = Math.min(100, e.hp + 40); }
+    } else if (t === 'cash') { const n = 50 * (1 + Math.floor(Math.random() * 4)); e.cash = (e.cash || 0) + n; if (e.human) this.send(e.id, { t: 'cash', n: e.cash, got: n }); }
+    else if (t === 'medkit') { if (e.hp >= 100) return; e.hp = Math.min(100, e.hp + 40); }
     else if (t === 'armor') { if (e.armor >= 100) return; e.armor = Math.min(100, e.armor + 50); }
     this.removeLoot(it, e.id);
+  }
+
+  onBuy(e, m) { // Aboki shop: spend cash picked up from the floor
+    const item = SHOP[m.item];
+    if (!item || this.arena || !e.landed || e.downed || e.vid) return;
+    if (!ABOKI_SPOTS.some((a) => Math.hypot(a.x - e.pos.x, a.z - e.pos.z) < 5)) return;
+    if ((e.cash || 0) < item.price) return this.send(e.id, { t: 'bought', ok: false, cash: e.cash || 0 });
+    e.cash -= item.price;
+    if (m.item === 'medkit') e.hp = Math.min(100, e.hp + 40);
+    else if (m.item === 'armor') e.armor = Math.min(100, e.armor + 50);
+    else if (WEAPONS[m.item]) e.owned.add(m.item);
+    this.send(e.id, { t: 'bought', ok: true, item: m.item, cash: e.cash });
   }
 
   // ------------------------------------------------------------ vehicles
@@ -479,7 +504,7 @@ export class Match {
     if (this.state !== 'playing') return;
     const z = this.zone, e = [], vs = [];
     for (const x of this.ents.values()) {
-      e.push([x.id, r2(x.pos.x), r2(x.pos.y), r2(x.pos.z), r2(x.yaw), r2(x.pitch), (x.alive ? 1 : 0) | (x.landed ? 2 : 0) | (x.vid ? 4 : 0) | (x.downed ? 8 : 0), WKEYS.indexOf(x.human ? x.w : x.weapon.key), x.downed ? -Math.max(1, Math.ceil(x.bleed)) : Math.ceil(x.hp), Math.ceil(x.armor), x.downed ? Math.round(x.reviveP * 100) : 0, Math.max(0, Math.ceil(x.abCd)), (x.invisT > 0 ? 1 : 0) | (x.ironT > 0 ? 2 : 0) | (x.confT > 0 ? 4 : 0) | (x.speedT > 0 ? 8 : 0)]);
+      e.push([x.id, r2(x.pos.x), r2(x.pos.y), r2(x.pos.z), r2(x.yaw), r2(x.pitch), (x.alive ? 1 : 0) | (x.landed ? 2 : 0) | (x.vid ? 4 : 0) | (x.downed ? 8 : 0), WKEYS.indexOf(x.human ? x.w : x.weapon.key), x.downed ? -Math.max(1, Math.ceil(x.bleed)) : Math.ceil(x.hp), Math.ceil(x.armor), x.downed ? Math.round(x.reviveP * 100) : 0, Math.max(0, Math.ceil(x.abCd)), (x.invisT > 0 ? 1 : 0) | (x.ironT > 0 ? 2 : 0) | (x.confT > 0 ? 4 : 0) | (x.speedT > 0 ? 8 : 0) | (x.st === 1 ? 16 : x.st === 2 ? 32 : 0)]);
     }
     for (const v of this.vehicles.values()) vs.push([v.id, r2(v.x), r2(v.y), r2(v.z), r2(v.yaw), r2(v.pitch), r2(v.roll), v.seats.slice()]);
     this.send(null, { t: 'snap', e, v: vs, z: [r2(z.cx), r2(z.cz), r2(z.r), r2(z.nx), r2(z.nz), r2(z.nr), z.phase, z.mode === 'shrink' ? 1 : 0, r2(z.t)], n: this.aliveCount, nt: this.aliveTeams().size });
@@ -493,13 +518,13 @@ export class Match {
     return false;
   }
   chooseTarget(b) {
-    let best = null, bestD = 75;
+    let best = null, bestD = b.aggro ? 75 : 32;
     for (const c of this.ents.values()) {
       if (c === b || !c.alive || !c.landed || c.team === b.team || (c.invisT > 0 && dist2d(c.pos, b.pos) > 5)) continue;
       const d = dist2d(c.pos, b.pos) + (c.downed ? 35 : 0); // finish knocked players only if nobody else around
       if (d < bestD && (c.vid || lineOfSight(b.pos, c.pos))) { best = c; bestD = d; }
     }
-    if (best !== b.target) { b.target = best; b.reaction = rnd(0.35, 0.8) / b.skill; }
+    if (best !== b.target) { b.target = best; b.reaction = (b.aggro ? rnd(0.35, 0.8) : rnd(0.9, 1.7)) / b.skill; }
     if (!best && (!b.lootGoal || !b.lootGoal.active)) {
       b.lootGoal = null; let ld = 30;
       for (const it of this.loot.values()) {
@@ -594,13 +619,15 @@ export class Match {
     }
   }
   botShoot(b, t, dist, def) {
-    b.fireCd = Math.max(def.rate, 0.14) * rnd(1.3, 2.2);
+    b.fireCd = Math.max(def.rate, 0.14) * rnd(1.3, 2.2) * (b.aggro ? 1 : 1.6);
     if (--b.weapon.mag <= 0) b.reloadT = def.reload + 0.6;
     let acc = clamp(0.62 - dist / 110, 0.07, 0.62) * b.skill;
-    if (def.key === 'sniper') acc = clamp(0.75 - dist / 450, 0.25, 0.75) * b.skill;
+    if (def.cat === 'sniper') acc = clamp(0.75 - dist / 450, 0.25, 0.75) * b.skill;
+    if (!b.aggro) acc *= 0.6;
+    if (t.st) acc *= t.st === 2 ? 0.65 : 0.85; // crouching / prone targets are harder to hit
     if (t.moving) acc *= t.vid ? 0.45 : 0.72;
     if (t.human && t.ads) acc *= 0.9;
-    let dmg = def.dmg * 0.55;
+    let dmg = def.dmg * (def.splash ? 0.35 : 0.55);
     if (def.pellets > 1) dmg = def.dmg * def.pellets * clamp(1 - dist / 32, 0.05, 1) * 0.5;
     if (!t.human) { dmg *= 0.45; acc *= 0.8; } // bot-vs-bot fights last longer
     const hit = Math.random() < acc;

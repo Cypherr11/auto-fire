@@ -7,8 +7,8 @@ export const PRESETS = {
   high: { res: 1, shadows: 'high', view: 1, bloom: true, ao: false },
   ultra: { res: 1, shadows: 'high', view: 1.3, bloom: true, ao: true },
 };
-export const KEY_ACTIONS = { reload: 'Reload', swap: 'Switch weapon', grab: 'Grab loot', vehicle: 'Enter / exit vehicle', power: 'Use POWER', revive: 'Revive', talk: 'Push to talk', chat: 'Quick chat', horn: 'Horn', mute: 'Mute' };
-const DEF_KEYS = { reload: 'KeyR', swap: 'KeyQ', grab: 'KeyE', vehicle: 'KeyF', power: 'KeyX', revive: 'KeyG', talk: 'KeyV', chat: 'KeyT', horn: 'KeyH', mute: 'KeyM' };
+export const KEY_ACTIONS = { reload: 'Reload', swap: 'Switch weapon', grab: 'Grab loot', vehicle: 'Enter / exit vehicle', power: 'Use POWER', revive: 'Revive', talk: 'Push to talk', chat: 'Quick chat', horn: 'Horn', mute: 'Mute', crouch: 'Crouch / slide', prone: 'Lie down (prone)', shop: 'Aboki shop' };
+const DEF_KEYS = { reload: 'KeyR', swap: 'KeyQ', grab: 'KeyE', vehicle: 'KeyF', power: 'KeyX', revive: 'KeyG', talk: 'KeyV', chat: 'KeyT', horn: 'KeyH', mute: 'KeyM', crouch: 'KeyC', prone: 'KeyZ', shop: 'KeyB' };
 const oldQ = localStorage.getItem('af_quality'); // v0.6 setting
 const startPreset = ['low', 'high', 'ultra'].includes(oldQ) ? oldQ : isTouch ? 'low' : 'high';
 const DEF = {

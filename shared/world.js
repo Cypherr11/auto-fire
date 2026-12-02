@@ -16,24 +16,40 @@ export function mulberry32(a) {
 
 // ---------------------------------------------------------------- rules
 export const WEAPONS = {
-  pistol:  { key: 'pistol',  name: 'Eko 9',       dmg: 24,  rate: 0.24,  mag: 12, reserve: 48, spread: 0.014, pellets: 1, range: 130, zoom: 60, recoil: 0.012, reload: 1.3, tier: 0, color: 0x3a3a3a, len: 0.32 },
-  smg:     { key: 'smg',     name: 'Okada SMG',   dmg: 17,  rate: 0.075, mag: 30, reserve: 90, spread: 0.03,  pellets: 1, range: 110, zoom: 60, recoil: 0.006, reload: 1.6, tier: 1, color: 0x2c6fd1, len: 0.55 },
-  shotgun: { key: 'shotgun', name: 'Naija Pump',  dmg: 13,  rate: 0.85,  mag: 6,  reserve: 24, spread: 0.085, pellets: 9, range: 45,  zoom: 62, recoil: 0.05,  reload: 2.0, tier: 2, color: 0xe67e22, len: 0.75 },
-  rifle:   { key: 'rifle',   name: 'Lagos-47',    dmg: 29,  rate: 0.11,  mag: 30, reserve: 90, spread: 0.018, pellets: 1, range: 220, zoom: 48, recoil: 0.009, reload: 1.9, tier: 3, color: 0x8e44ad, len: 0.82 },
-  sniper:  { key: 'sniper',  name: 'Long Bridge', dmg: 110, rate: 1.3,   mag: 5,  reserve: 15, spread: 0.002, pellets: 1, range: 420, zoom: 16, recoil: 0.06,  reload: 2.4, tier: 3, color: 0xd4af37, len: 1.1 },
+  pistol:  { key: 'pistol',  name: 'Eko 9',       cat: 'pistol', dmg: 24,  rate: 0.24,  mag: 12, reserve: 48, spread: 0.014, pellets: 1, range: 130, zoom: 60, recoil: 0.012, reload: 1.3, tier: 0, color: 0x3a3a3a, len: 0.32 },
+  smg:     { key: 'smg',     name: 'Okada SMG',   cat: 'smg', dmg: 17,  rate: 0.075, mag: 30, reserve: 90, spread: 0.03,  pellets: 1, range: 110, zoom: 60, recoil: 0.006, reload: 1.6, tier: 1, color: 0x2c6fd1, len: 0.55 },
+  shotgun: { key: 'shotgun', name: 'Naija Pump',  cat: 'shotgun', dmg: 13,  rate: 0.85,  mag: 6,  reserve: 24, spread: 0.085, pellets: 9, range: 45,  zoom: 62, recoil: 0.05,  reload: 2.0, tier: 2, color: 0xe67e22, len: 0.75 },
+  rifle:   { key: 'rifle',   name: 'Lagos-47',    cat: 'assault', dmg: 29,  rate: 0.11,  mag: 30, reserve: 90, spread: 0.018, pellets: 1, range: 220, zoom: 48, recoil: 0.009, reload: 1.9, tier: 3, color: 0x8e44ad, len: 0.82 },
+  sniper:  { key: 'sniper',  name: 'Long Bridge', cat: 'sniper', dmg: 110, rate: 1.3,   mag: 5,  reserve: 15, spread: 0.002, pellets: 1, range: 420, zoom: 16, recoil: 0.06,  reload: 2.4, tier: 3, color: 0xd4af37, len: 1.1 },
+  // more guns (they reuse the 5 gun models; 'model' picks which one)
+  deagle:  { key: 'deagle',  name: 'Oga Deagle',  cat: 'pistol',  model: 'pistol',  dmg: 48, rate: 0.42, mag: 7,  reserve: 28,  spread: 0.012, pellets: 1,  range: 140, zoom: 55, recoil: 0.035, reload: 1.6, tier: 1, color: 0xc0c0c0, len: 0.38 },
+  uzi:     { key: 'uzi',     name: 'Area Boy Uzi', cat: 'smg',    model: 'smg',     dmg: 14, rate: 0.06, mag: 32, reserve: 96,  spread: 0.038, pellets: 1,  range: 80,  zoom: 62, recoil: 0.005, reload: 1.4, tier: 1, color: 0x444444, len: 0.45 },
+  dbarrel: { key: 'dbarrel', name: 'Double Wahala', cat: 'shotgun', model: 'shotgun', dmg: 15, rate: 0.3, mag: 2, reserve: 20,  spread: 0.1,   pellets: 10, range: 35,  zoom: 64, recoil: 0.07,  reload: 2.2, tier: 2, color: 0x8b4513, len: 0.7 },
+  m4:      { key: 'm4',      name: 'Eko M4',      cat: 'assault', model: 'rifle',   dmg: 25, rate: 0.09, mag: 30, reserve: 90,  spread: 0.014, pellets: 1,  range: 240, zoom: 46, recoil: 0.007, reload: 1.8, tier: 3, color: 0x556b2f, len: 0.8 },
+  lmg:     { key: 'lmg',     name: 'Agbada LMG',  cat: 'assault', model: 'rifle',   dmg: 24, rate: 0.085, mag: 75, reserve: 150, spread: 0.032, pellets: 1, range: 200, zoom: 50, recoil: 0.008, reload: 3.6, tier: 3, color: 0x2f4f4f, len: 0.95 },
+  dmr:     { key: 'dmr',     name: 'Third Mainland DMR', cat: 'sniper', model: 'sniper', dmg: 58, rate: 0.38, mag: 10, reserve: 30, spread: 0.006, pellets: 1, range: 320, zoom: 30, recoil: 0.03, reload: 2.2, tier: 3, color: 0x6b4f2a, len: 1.0 },
+  rpg:     { key: 'rpg',     name: 'Oyinbo RPG',  cat: 'launcher', dmg: 130, splash: 7, rate: 1.6, mag: 1, reserve: 4, spread: 0.004, pellets: 1, range: 220, zoom: 50, recoil: 0.09, reload: 2.8, tier: 2, color: 0x4b5320, len: 1.0 },
+  // melee: no ammo, very short range
+  bottle:  { key: 'bottle',  name: 'Broken Bottle', cat: 'melee', melee: true, dmg: 45, rate: 0.5,  mag: 1, reserve: 0, spread: 0, pellets: 1, range: 2.6, zoom: 70, recoil: 0, reload: 0, tier: -1, color: 0x2e8b57, len: 0.3 },
+  knife:   { key: 'knife',   name: 'Kitchen Knife', cat: 'melee', melee: true, dmg: 40, rate: 0.35, mag: 1, reserve: 0, spread: 0, pellets: 1, range: 2.4, zoom: 70, recoil: 0, reload: 0, tier: -1, color: 0xd0d0d0, len: 0.3 },
+  dagger:  { key: 'dagger',  name: 'Juju Dagger',  cat: 'melee', melee: true, dmg: 50, rate: 0.45, mag: 1, reserve: 0, spread: 0, pellets: 1, range: 2.5, zoom: 70, recoil: 0, reload: 0, tier: -1, color: 0x8338ec, len: 0.35 },
+  plank:   { key: 'plank',   name: '2by2 Wood',    cat: 'melee', melee: true, dmg: 35, rate: 0.6,  mag: 1, reserve: 0, spread: 0, pellets: 1, range: 2.9, zoom: 70, recoil: 0, reload: 0, tier: -1, color: 0xa0522d, len: 0.7 },
+  cutlass: { key: 'cutlass', name: 'Cutlass',      cat: 'melee', melee: true, dmg: 55, rate: 0.6,  mag: 1, reserve: 0, spread: 0, pellets: 1, range: 2.7, zoom: 70, recoil: 0, reload: 0, tier: -1, color: 0x9a9a9a, len: 0.6 },
 };
+for (const k in WEAPONS) if (!WEAPONS[k].melee && WEAPONS[k].cat !== 'launcher') WEAPONS[k].model ||= k;
+export const WEAPON_CATS = { pistol: 'Pistols', smg: 'SMGs', shotgun: 'Shotguns', assault: 'Assault rifles', sniper: 'Snipers', launcher: 'Launchers', melee: 'Melee' };
 export const WKEYS = Object.keys(WEAPONS);
 // Power classes — pick one before the match. Power key: X (phone: ⚡)
 export const CLASSES = {
-  ogun:     { name: 'Ogun', icon: '⚒️', power: 'Iron Body', cd: 35, desc: 'Bullets do 70% less damage for 6s. You start with +25 armour.' },
-  thunder:  { name: 'Thunder', icon: '⚡', power: 'Thunder Strike', cd: 30, desc: 'Call lightning where you aim — it blasts everybody near am.' },
+  ogun:     { name: 'Ogun', icon: '⚒️', power: 'My Body Na Iron', cd: 35, desc: 'Bullets do 70% less damage for 6s. You start with +25 armour.' },
+  thunder:  { name: 'Thunder', icon: '⚡', power: 'Thunder Fire You', cd: 30, desc: 'Call lightning where you aim — it blasts everybody near am.' },
   juju:     { name: 'Juju', icon: '👻', power: 'Vanish', cd: 35, desc: 'Disappear for 6s and move faster. Enemies no go see you.' },
   otumokpo: { name: 'Otumokpo', icon: '🌀', power: 'Charm', cd: 30, desc: 'Throw charm: enemies near am go dizzy and confused for 5s.' },
   mamaput:  { name: 'Mama Put', icon: '🍛', power: 'Jollof Pack', cd: 40, desc: 'Feed yourself + teammates near you: +45 HP, +25 armour.' },
   agbero:   { name: 'Agbero', icon: '🏃🏾', power: 'Owo Da!', cd: 25, desc: 'Double speed for 5s and heal 20. Nobody fit catch you.' },
 };
 export const CKEYS = Object.keys(CLASSES);
-export const LOOT_PLAN = { rifle: 14, smg: 14, shotgun: 10, sniper: 5, ammo: 34, medkit: 24, armor: 14 };
+export const LOOT_PLAN = { rifle: 12, m4: 10, lmg: 4, smg: 12, uzi: 10, deagle: 6, shotgun: 10, dbarrel: 6, sniper: 4, dmr: 5, rpg: 3, bottle: 8, knife: 6, dagger: 4, plank: 8, cutlass: 5, ammo: 45, medkit: 28, armor: 16, cash: 60 };
 export const ZONE_PHASES = [
   { wait: 50, shrink: 35, r: 140, dps: 1.5 },
   { wait: 35, shrink: 30, r: 85, dps: 3 },
@@ -553,3 +569,17 @@ export function locationAt(x, z) {
   for (const l of LOCATIONS) { const d = Math.hypot(x - l.x, z - l.z); if (d < l.r && d < bd) { bd = d; best = l; } }
   return best;
 }
+
+// Aboki kiosks: one near every named place, on open ground (same spots on server + every phone)
+export const ABOKI_SPOTS = LOCATIONS.map((L) => {
+  for (let k = 0; k < 40; k++) {
+    const a = k * 2.4, rr = 6 + k * 1.2, x = L.x + Math.cos(a) * rr, z = L.z + Math.sin(a) * rr;
+    if (Math.abs(x) < HALF - 6 && Math.abs(z) < HALF - 6 && !isWater(x, z) && groundHeight(x, z, 40) < 0.6 && groundHeight(x + 1.5, z, 40) < 0.6 && groundHeight(x, z + 1.5, 40) < 0.6) return { x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, name: L.name };
+  }
+  return null;
+}).filter(Boolean);
+export const SHOP = {
+  medkit: { name: 'Agbo (+40 HP)', price: 150 }, armor: { name: 'Ankara vest (+50 armour)', price: 250 }, ammo: { name: 'Ammo box', price: 100 },
+  cutlass: { name: 'Cutlass', price: 150 }, deagle: { name: 'Oga Deagle', price: 350 }, uzi: { name: 'Area Boy Uzi', price: 400 },
+  m4: { name: 'Eko M4', price: 600 }, dmr: { name: 'Third Mainland DMR', price: 700 }, rpg: { name: 'Oyinbo RPG', price: 1200 },
+};

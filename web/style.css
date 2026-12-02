@@ -248,3 +248,25 @@ body.ingame #hudBtns { display: flex; }
 body.touch #hudBtns { top: calc(140px + env(safe-area-inset-top)); right: auto; left: calc(52px + env(safe-area-inset-left)); }
 #hudBtns button { background: rgba(0,0,0,.45); border: 0; border-radius: 8px; color: #fff; font-size: 16px; padding: 4px 8px; cursor: pointer; }
 #hudBtns button.hidden { display: none; }
+
+/* ---------- armory ---------- */
+#armory { z-index: 70; }
+.card.armory { width: min(860px, 94vw); background: rgba(6,20,13,.97); }
+.card.armory h3 { text-align: left; margin: 14px 0 6px; font-size: 13px; letter-spacing: 2px; color: #ffd34d; }
+.guns { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.gun { text-align: left; padding: 10px; border-radius: 12px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1); }
+.gtop { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; } .gdot { width: 10px; height: 10px; border-radius: 3px; }
+.gst { display: grid; grid-template-columns: 62px 1fr; gap: 3px 8px; align-items: center; font-size: 10px; color: #9ab; }
+.gst i { height: 5px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; } .gst i b { display: block; height: 100%; background: linear-gradient(90deg, #3ddc84, #ffd34d); }
+.gun small { display: block; margin-top: 6px; color: #9fe0bd; font-size: 11px; }
+
+/* ---------- cash, Aboki shop, stance buttons ---------- */
+.pill.cash b { color: #9be37a; }
+#bCrouch { right: calc(220px + env(safe-area-inset-right)); bottom: 40px; font-size: 22px; }
+#bProne { right: calc(220px + env(safe-area-inset-right)); bottom: 110px; font-size: 11px; }
+#bShop { left: calc(190px + env(safe-area-inset-left)); bottom: 60px; background: rgba(133,187,101,.55); font-size: 22px; }
+#shop { z-index: 70; }
+.card.shopcard { background: rgba(6,20,13,.97); }
+.shopgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 10px 0; }
+.shopgrid button { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,.15); background: rgba(255,255,255,.06); color: #fff; cursor: pointer; text-align: left; }
+.shopgrid button span { color: #9be37a; font-weight: 900; } .shopgrid button.poor { opacity: .45; }

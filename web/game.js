@@ -10,7 +10,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { CLASSES, CKEYS } from '/shared/world.js';
+import { CLASSES, CKEYS, WEAPON_CATS, ABOKI_SPOTS, SHOP } from '/shared/world.js';
 import { HALF, WORLD, WEAPONS, WKEYS, ZONE_PHASES, CANOPY, LOCATIONS, NPC_SPOTS, VEHICLES, VKEYS, clamp, groundHeight, pushOut, locationAt, isWater, waterLevel, seatPos } from '/shared/world.js';
 import { Match, MODES } from '/shared/sim.js';
 import { Voice } from './voice.js';
@@ -545,7 +545,7 @@ class Avatar {
     if (!this.guns || this.wkey === key) return;
     this.wkey = key;
     if (this.realistic) {
-      const gm = MODELS.guns[key];
+      const gm = MODELS.guns[WEAPONS[key]?.model];
       if (gm && !this.guns[key]) {
         const g = gm.scene.clone(true); g.scale.setScalar((WEAPONS[key].len * 0.8) / gm.size.x);
         g.rotation.y = -Math.PI / 2; // barrel (-X) faces forward (-Z)
@@ -555,7 +555,7 @@ class Avatar {
       for (const [k, o] of Object.entries(this.guns)) o.visible = k === key;
       return;
     }
-    for (const [n, o] of Object.entries(this.guns)) o.visible = n === HAND_GUN[key];
+    for (const [n, o] of Object.entries(this.guns)) o.visible = n === HAND_GUN[WEAPONS[key]?.model];
   }
   buildBlocks(v) { // fallback if the 3D models could not load
     const sel = (arr, k) => arr[(v >> k) % arr.length], body = this.body;
@@ -595,6 +595,12 @@ class Avatar {
     this.speed = this.speed * 0.8 + (Math.hypot(p.x - ox, p.z - oz) / Math.max(dt, 1e-3)) * 0.2;
     this.chute.visible = !this.landed && this.alive;
     this.shootT -= dt;
+    if (this.alive && !this.downed) { // crouch / prone pose (hitboxes are children of body, so they follow)
+      const st = this.stance || 0;
+      this.body.scale.y = st === 1 ? 0.68 : 1;
+      if (st === 2) { this.body.rotation.x = -1.45; this.body.position.y = 0.25; } else if (this.wasProne) { this.body.rotation.x = 0; this.body.position.y = 0; }
+      this.wasProne = st === 2;
+    }
     if (this.realistic) { this.updateHuman(dt); this.chute.visible = !this.landed && this.alive; return; }
     if (this.mixer) {
       if (this.hb) { this.hb.position.y = this.downed ? 0.3 : 0.78; this.hh.position.y = this.downed ? 0.35 : 1.58; }
@@ -649,7 +655,7 @@ function buildVM(def) {
   const add = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.renderOrder = 999; vm.add(o); return o; };
   const L = def.len * 0.7;
   let muzzleZ = -L - 0.22;
-  const gm = MODELS.guns[def.key];
+  const gm = MODELS.guns[def.model];
   if (gm) {
     const g = vmify(gm.scene.clone(true));
     const s = (def.len * 0.8) / gm.size.x;
@@ -672,10 +678,11 @@ function buildVM(def) {
 }
 
 // ================================================================ loot
-const LOOT_COLOR = { smg: 0x2c6fd1, shotgun: 0xe67e22, rifle: 0x9b59b6, sniper: 0xffd700, ammo: 0xc9b458, medkit: 0x2ecc71, armor: 0xff4fa3 };
+const LOOT_COLOR = { smg: 0x2c6fd1, shotgun: 0xe67e22, rifle: 0x9b59b6, sniper: 0xffd700, ammo: 0xc9b458, medkit: 0x2ecc71, armor: 0xff4fa3, cash: 0x85bb65 };
+for (const k in WEAPONS) LOOT_COLOR[k] ??= WEAPONS[k].melee ? 0xcfcfcf : WEAPONS[k].color;
 const lootGeos = {
   weapon: new THREE.BoxGeometry(0.95, 0.22, 0.22), ammo: new THREE.BoxGeometry(0.45, 0.32, 0.32),
-  medkit: new THREE.CylinderGeometry(0.14, 0.2, 0.5, 10), armor: new THREE.BoxGeometry(0.6, 0.7, 0.18),
+  medkit: new THREE.CylinderGeometry(0.14, 0.2, 0.5, 10), armor: new THREE.BoxGeometry(0.6, 0.7, 0.18), cash: new THREE.BoxGeometry(0.5, 0.12, 0.28),
 };
 const beamGeo = new THREE.CylinderGeometry(0.05, 0.05, 5, 6, 1, true);
 const loot = new Map();
@@ -683,7 +690,7 @@ function addLoot(id, type, x, y, z) {
   const color = LOOT_COLOR[type]; if (color == null) return;
   const grp = new THREE.Group();
   let m;
-  const gm = WEAPONS[type] && MODELS.guns[type];
+  const gm = WEAPONS[type] && MODELS.guns[WEAPONS[type].model];
   if (gm) { m = gm.scene.clone(true); m.scale.setScalar(1.0 / gm.size.x); m.traverse((o) => { if (o.isMesh) o.castShadow = HQ; }); }
   else { m = new THREE.Mesh(WEAPONS[type] ? lootGeos.weapon : lootGeos[type], new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.35, roughness: 0.4 })); m.castShadow = HQ; }
   grp.add(m);
@@ -1052,7 +1059,11 @@ function updateHUD(dt) {
   if (gameMode !== 'solo') setText('teamsTxt', `${teamsAlive} ${gameMode === 'duo' ? 'DUOS' : 'SQUADS'}`);
   $('zoneTxt').classList.toggle('warn', zone.mode === 'shrink' || outsideZone(player.pos));
   setText('wName', w.def.name + (player.reloadT > 0 ? ' — reloading…' : ''));
-  setText('mag', String(w.mag)); setText('res', String(w.reserve));
+  setText('cashTxt', '₦' + (player.cash || 0));
+  nearAboki = !arena && player.alive && !myVeh ? ABOKI_SPOTS.find((a) => Math.hypot(a.x - player.pos.x, a.z - player.pos.z) < 4) : null;
+  $('bShop').classList.toggle('hidden', !nearAboki);
+  if (nearAboki && !isTouch) setText('grabHint', `Press ${K.shop.replace('Key', '')} — buy from Aboki 🛒`), $('grabHint').classList.remove('hidden');
+  setText('mag', w.def.melee ? '🔪' : String(w.mag)); setText('res', w.def.melee ? '∞' : String(w.reserve));
   $('hpFill').style.width = Math.max(0, player.hp) + '%'; $('hpFill').classList.toggle('low', player.hp < 35);
   setText('hpTxt', String(Math.max(0, Math.ceil(player.hp))));
   $('armorFill').style.width = player.armor + '%';
@@ -1065,7 +1076,7 @@ function updateHUD(dt) {
   $('vignette').style.opacity = vignetteT > 0 ? 1 : player.hp < 30 && player.alive ? 0.5 : 0;
   if (hitT > 0) { hitT -= dt; $('hitmarker').style.opacity = hitT > 0 ? 1 : 0; }
   const driving = myVeh && mySeat === 0;
-  const sniping = player.ads && w.key === 'sniper' && !driving;
+  const sniping = player.ads && w.def.cat === 'sniper' && !driving;
   $('scope').classList.toggle('hidden', !sniping);
   $('crosshair').style.opacity = driving || spectating ? 0 : player.ads ? 0.3 : 1;
   vm.visible = !sniping && player.landed && !driving && !spectating && player.alive && !player.downed && !reviveTarget;
@@ -1203,6 +1214,7 @@ function onMsg(m) {
       const near = (x, z, r) => Math.hypot(x - camera.position.x, z - camera.position.z) < r;
       const vol = (x, z, r) => clamp(1 - Math.hypot(x - camera.position.x, z - camera.position.z) / r, 0.15, 1);
       const who = m.id === myId ? 'You' : avatars.get(m.id)?.name || '';
+      if (m.k === 'boom') { warnRing(m.x, m.y, m.z, 0xff6a00, 1.2); for (let i = 0; i < 14; i++) puff(new THREE.Vector3(m.x + rnd(-3, 3), m.y + rnd(0, 3), m.z + rnd(-3, 3)), i % 2 ? 0xff7b00 : 0x444444, 2.2); if (near(m.x, m.z, 300)) sfx('thunder', vol(m.x, m.z, 300)); if (near(m.x, m.z, 25)) { const fl = $('flash'); fl.style.opacity = 0.5; setTimeout(() => (fl.style.opacity = 0), 80); } break; }
       if (VOICE_LINES[m.k]) { const a = avatars.get(m.id), p = a ? a.root.position : player.pos; if (m.id === myId || near(p.x, p.z, 35) || near(m.x, m.z, 20)) powerCall(m.k); }
       if (m.k === 'thunder') { warnRing(m.x, m.y, m.z, 0x7cc4ff, 0.8); if (near(m.x, m.z, 150)) sfx('rumble', vol(m.x, m.z, 150)); }
       else if (m.k === 'strike') {
@@ -1263,7 +1275,7 @@ function onMsg(m) {
         if (!a) continue;
         const wasAlive = a.alive;
         a.snap(x, y, z, yaw, !!(flags & 1), !!(flags & 2), WKEYS[wi]);
-        a.downed = !!(flags & 8); a.reviveP = rp || 0; a.setPowers(pw || 0);
+        a.downed = !!(flags & 8); a.reviveP = rp || 0; a.setPowers(pw || 0); a.stance = pw & 32 ? 2 : pw & 16 ? 1 : 0;
         const ov = occupantVeh.get(id);
         a.inVeh = !!ov; a.hideInVeh = !!ov && ov.type !== 'boat';
         if (wasAlive && !a.alive) rebuildTargets();
@@ -1286,6 +1298,7 @@ function onMsg(m) {
       scareNPCs(_a.x, _a.z);
       if (m.id === myId) break;
       { const sa = avatars.get(m.id); if (sa) sa.shootT = 0.35; }
+      if (WEAPONS[m.w]?.melee) { if (_a.distanceTo(camera.position) < 20) sfx('whoosh', 0.5); break; }
       tracer(_a, _b, 0xffb35a);
       const d = _a.distanceTo(camera.position);
       playShot(m.w, 0.55 * clamp(1 - d / 160, 0, 1));
@@ -1322,6 +1335,16 @@ function onMsg(m) {
         for (const w of player.slots) if (w) { w.mag = w.def.mag; w.reserve = w.def.reserve; }
         $('respawnTxt').classList.add('hidden'); toast('Back in the fight! 💪', 'gold', 1.2);
       } else { const a = avatars.get(m.id); if (a) { a.alive = true; a.downed = false; a.root.position.set(m.x, m.y, m.z); rebuildTargets(); } }
+      break;
+    }
+    case 'cash': player.cash = m.n; toast(`+₦${m.got} 💵`, 'gold', 1); sfx('pickup'); break;
+    case 'bought': {
+      player.cash = m.cash;
+      if (!m.ok) { toast('Your money no reach 😅', 'red', 1.4); sfx('empty'); break; }
+      sfx('pickup');
+      if (WEAPONS[m.item]) { pendingSwap = -1; gotLoot(m.item, -1); } else if (m.item === 'ammo') gotLoot('ammo', -1);
+      else toast(`Aboki: ${SHOP[m.item].name} ✔`, 'gold', 1.4);
+      if ($('shop') && !$('shop').classList.contains('hidden')) openShop();
       break;
     }
     case 'refill': for (const w of player.slots) if (w) w.reserve = Math.max(w.reserve, w.def.reserve); break;
@@ -1375,6 +1398,9 @@ addEventListener('keydown', (e) => {
   if (state !== 'playing') return;
   if (qcOpen && /^Digit[1-6]$/.test(e.code)) { sendQC(+e.code.slice(5) - 1); return; }
   if (e.code === K.chat) toggleQC();
+  if (e.code === K.crouch && !e.repeat) crouch();
+  if (e.code === K.prone && !e.repeat) prone();
+  if (e.code === K.shop && !e.repeat) openShop();
   if (e.code === K.power && !e.repeat) usePower();
   if (e.code === K.revive && !e.repeat) startRevive();
   if (e.code === K.talk && !e.repeat) talk(true);
@@ -1427,7 +1453,7 @@ $('micBtn').addEventListener('click', async () => {
 });
 $('muteBtn').addEventListener('click', () => { initAudio(); $('muteBtn').textContent = toggleMute() ? '🔇' : '🔊'; });
 function look(dx, dy, sens) {
-  const w = player.slots[player.cur], k = player.ads ? (w.key === 'sniper' ? 0.25 : 0.55) * S.adsSens : 1;
+  const w = player.slots[player.cur], k = player.ads ? (w.def.cat === 'sniper' ? 0.25 : 0.55) * S.adsSens : 1;
   player.yaw -= dx * sens * k;
   player.pitch = clamp(player.pitch - dy * sens * k * (S.invertY ? -1 : 1), -1.45, 1.45);
 }
@@ -1453,6 +1479,9 @@ touchEl.addEventListener('touchstart', (e) => {
       else if (act === 'mic') { talk(true); tState.holds.set(t.identifier, act); }
       else if (act === 'chat') toggleQC();
       else if (act === 'power') usePower();
+      else if (act === 'crouch') crouch();
+      else if (act === 'prone') prone();
+      else if (act === 'shop') openShop();
       continue;
     }
     if (t.clientX < innerWidth * 0.42 && tState.moveId === null) {
@@ -1503,6 +1532,15 @@ const _dir = new THREE.Vector3(), _muzzle = new THREE.Vector3(), _end = new THRE
 const r2 = (v) => Math.round(v * 100) / 100;
 function fire(w) {
   const def = w.def;
+  if (def.melee) { // swing: short ray straight ahead
+    player.fireCd = def.rate; vmKick = 1.8; sfx('whoosh');
+    camera.getWorldDirection(_dir); raycaster.set(camera.position, _dir); raycaster.far = def.range + 0.6;
+    const h = raycaster.intersectObjects(hitTargets, false)[0], hits = [];
+    if (h && h.object.userData.av && h.object.userData.av.alive) { hits.push({ id: h.object.userData.av.id, head: h.object.userData.head }); puff(h.point, 0x9b1b1b, 1); hitMarker(false); sfx('hit'); }
+    _end.copy(camera.position).addScaledVector(_dir, def.range);
+    net.send({ t: 'f', w: w.key, f: [r2(camera.position.x), r2(camera.position.y), r2(camera.position.z)], to: [r2(_end.x), r2(_end.y), r2(_end.z)], hits });
+    return;
+  }
   player.fireCd = def.rate; w.mag--;
   playShot(def.key, 0.85);
   player.pitch = clamp(player.pitch + def.recoil * (player.ads ? 0.6 : 1), -1.45, 1.45);
@@ -1511,7 +1549,7 @@ function fire(w) {
   if (muzzleLight) muzzleLight.intensity = 25;
   camera.updateMatrixWorld(true); vmFlash.getWorldPosition(_muzzle);
   let spread = def.spread * (player.ads ? 0.45 : 1) * (player.moving ? 1.4 : 1) * (player.onGround || myVeh ? 1 : 2) * (myVeh ? 1.6 : 1);
-  if (def.key === 'sniper' && !player.ads) spread = 0.05;
+  if (def.cat === 'sniper' && !player.ads) spread = 0.05;
   const hits = [];
   for (let p = 0; p < def.pellets; p++) {
     camera.getWorldDirection(_dir);
@@ -1573,6 +1611,18 @@ function playerPickups() {
   $('bGrab').classList.toggle('hidden', !nearWeapon);
 }
 
+let camH = 1.6;
+function crouch() { // C: crouch; while sprinting: slide
+  if (!player.landed || myVeh || player.downed || !player.alive) return;
+  const sprint = keys.ShiftLeft || keys.ShiftRight || Math.hypot(touchMove.x, touchMove.y) > 0.92;
+  if (sprint && player.moving && player.stance !== 2 && !(player.slideT > 0)) {
+    player.slideT = 0.7; player.stance = 1; sfx('dash');
+    player.slideDx = -Math.sin(player.yaw); player.slideDz = -Math.cos(player.yaw);
+    return;
+  }
+  player.stance = player.stance === 1 ? 0 : 1;
+}
+function prone() { if (!player.landed || myVeh || player.downed || !player.alive) return; player.stance = player.stance === 2 ? 0 : 2; player.slideT = 0; }
 let bobT = 0, sendT = 0, locT = 0, curLoc = null, stepT = 0;
 function updatePlayer(dt) {
   let ix = 0, iz = 0;
@@ -1608,11 +1658,14 @@ function updatePlayer(dt) {
     if (player.pw & 8) speed *= 1.75; // Agbero dash
     if (player.pw & 1) speed *= 1.25; // Juju vanish
     if (player.pw & 4) speed *= 0.6; // dizzy from Otumokpo
+    if (player.slideT > 0) { player.slideT -= dt; speed = 6 + 9 * (player.slideT / 0.7); } // slide
+    else if (player.stance === 1) speed *= 0.55; else if (player.stance === 2) speed = 1.6;
     if (player.downed) speed = 1.4; // crawling
     if (reviveTarget && player.moving) stopRevive();
-    player.pos.x += dx * speed * dt; player.pos.z += dz * speed * dt;
+    if (player.slideT > 0) { player.pos.x += player.slideDx * speed * dt; player.pos.z += player.slideDz * speed * dt; }
+    else { player.pos.x += dx * speed * dt; player.pos.z += dz * speed * dt; }
     pushOut(player.pos, 0.45);
-    if (input.jump && player.onGround && !player.downed) { player.vy = 7.6; sfx('jump'); }
+    if (input.jump && player.onGround && !player.downed) { if (player.stance) player.stance = 0; else { player.vy = 7.6; sfx('jump'); } }
     player.vy -= 22 * dt; player.pos.y += player.vy * dt;
     const g = groundHeight(player.pos.x, player.pos.z, player.pos.y);
     const wasAir = !player.onGround;
@@ -1635,7 +1688,7 @@ function updatePlayer(dt) {
     if (player.reloadT <= 0) { const take = Math.min(w.def.mag - w.mag, w.reserve); w.mag += take; w.reserve -= take; }
   }
   if (input.fire && player.landed && !driving && !player.downed && !reviveTarget && player.fireCd <= 0 && player.reloadT <= 0) {
-    if (w.mag > 0) { fire(w); scareNPCs(player.pos.x, player.pos.z); }
+    if (w.mag > 0 || w.def.melee) { fire(w); if (!w.def.melee) scareNPCs(player.pos.x, player.pos.z); }
     else if (w.reserve > 0) startReload();
     else { player.fireCd = 0.4; sfx('empty'); toast('No ammo! Find ammo box 📦', 'red', 1); }
   }
@@ -1644,7 +1697,7 @@ function updatePlayer(dt) {
   sendT -= dt;
   if (sendT <= 0) {
     sendT = 1 / 15;
-    net.send({ t: 's', x: r2(player.pos.x), y: r2(player.pos.y), z: r2(player.pos.z), yaw: r2(player.yaw), pitch: r2(player.pitch), landed: player.landed, moving: player.moving, ads: player.ads, w: w.key });
+    net.send({ t: 's', x: r2(player.pos.x), y: r2(player.pos.y), z: r2(player.pos.z), yaw: r2(player.yaw), pitch: r2(player.pitch), landed: player.landed, moving: player.moving, ads: player.ads, w: w.key, st: player.slideT > 0 ? 1 : player.stance || 0 });
     if (driving) { const v = myVeh; net.send({ t: 'vs', x: r2(v.pos.x), y: r2(v.pos.y), z: r2(v.pos.z), yaw: r2(v.yaw), pitch: r2(v.tpitch), roll: r2(v.troll), sp: r2(Math.abs(v.speed)) }); }
   }
 
@@ -1659,7 +1712,8 @@ function updatePlayer(dt) {
     if (Math.abs(v.speed) > 3) { let d = v.yaw - player.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); player.yaw += d * Math.min(1, dt * 1.5); }
     return;
   }
-  camera.position.set(player.pos.x, player.pos.y + (myVeh ? 0.7 : player.downed ? 0.45 : 1.6), player.pos.z);
+  camH += ((player.slideT > 0 || player.stance === 1 ? 1.0 : player.stance === 2 ? 0.4 : 1.6) - camH) * Math.min(1, dt * 12);
+  camera.position.set(player.pos.x, player.pos.y + (myVeh ? 0.7 : player.downed ? 0.45 : camH), player.pos.z);
   camera.rotation.set(player.pitch + (player.pw & 4 ? Math.sin(performance.now() / 180) * 0.08 : 0), player.yaw + (player.pw & 4 ? Math.sin(performance.now() / 260) * 0.12 : 0), player.pw & 4 ? Math.sin(performance.now() / 300) * 0.25 : 0);
   const targetFov = player.ads ? w.def.zoom * S.fov / 75 : S.fov;
   if (Math.abs(camera.fov - targetFov) > 0.1) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix(); }
@@ -1892,7 +1946,7 @@ $('againBtn').addEventListener('click', () => location.reload());
 
 // ================================================================ settings hooks, touch layout, AUTO FIRE, landscape
 const settingsOpen = () => { const el = $('settings'); return !!el && !el.classList.contains('hidden'); };
-const TOUCH_IDS = ['stick', 'bFire', 'bFire2', 'bAim', 'bJump', 'bReload', 'bSwap', 'bGrab', 'bEnter', 'bRevive', 'bMic', 'bChat', 'bPower', 'bHorn', 'bUp', 'bDown'];
+const TOUCH_IDS = ['stick', 'bFire', 'bFire2', 'bAim', 'bJump', 'bReload', 'bSwap', 'bGrab', 'bEnter', 'bRevive', 'bMic', 'bChat', 'bPower', 'bHorn', 'bUp', 'bDown', 'bCrouch', 'bProne', 'bShop'];
 function applyTouch() {
   touchEl.style.setProperty('--bs', S.btnSize); touchEl.style.setProperty('--bo', S.btnOpacity);
   for (const id of TOUCH_IDS) {
@@ -1939,7 +1993,7 @@ function landscape() { // phones: fullscreen + lock to landscape like CoD Mobile
 }
 // power voice lines: speech + big callout
 const VOICE_LINES = {
-  thunder: ['Thunder fire you intensively!', 0.8, 0.95], ogun: ['Ogun kill you!', 0.6, 0.9], juju: ['Juju don blind your eye!', 1.2, 1],
+  thunder: ['Thunder fire you!', 0.8, 0.95, 'THUNDER FIRE YOU...'], ogun: ['My body na iron!', 0.6, 0.9], juju: ['Juju don blind your eye!', 1.2, 1],
   otumokpo: ['Otumokpo don scatter your head!', 0.7, 0.85], mamaput: ['Mama Put say chop and recover!', 1.4, 1.05], agbero: ['Owo da! Clear road!', 1, 1.2],
 };
 let ttsVoice = null;
@@ -1952,13 +2006,55 @@ if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.addEventListener
 let lastCall = 0;
 function powerCall(cls) {
   const L = VOICE_LINES[cls]; if (!L) return;
-  const el = $('callout'); el.textContent = L[0].toUpperCase(); el.className = 'show ' + cls; clearTimeout(el._t); el._t = setTimeout(() => (el.className = ''), 1800);
+  const el = $('callout'); el.textContent = L[3] || L[0].toUpperCase(); el.className = 'show ' + cls; clearTimeout(el._t); el._t = setTimeout(() => (el.className = ''), 1800);
   if (!('speechSynthesis' in window) || S.voice <= 0 || performance.now() - lastCall < 1200) return;
   lastCall = performance.now();
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(L[0]); if (ttsVoice) u.voice = ttsVoice;
   u.pitch = L[1]; u.rate = L[2]; u.volume = S.voice; speechSynthesis.speak(u);
 }
+
+// ================================================================ Aboki kiosks + shop
+let nearAboki = null;
+function buildKiosks() {
+  const table = new THREE.BoxGeometry(1.8, 0.9, 0.9), pole = new THREE.CylinderGeometry(0.04, 0.04, 2.4, 6), umb = new THREE.ConeGeometry(1.6, 0.6, 8, 1, true);
+  const wood = std(0x8b5a2b), cols = [0xffb703, 0x008751, 0xe63946, 0x3a86ff];
+  ABOKI_SPOTS.forEach((a, i) => {
+    const g = new THREE.Group(), y = groundHeight(a.x, a.z, 40);
+    const t = new THREE.Mesh(table, wood); t.position.y = 0.45; t.castShadow = HQ;
+    const p = new THREE.Mesh(pole, std(0x333333)); p.position.y = 1.2;
+    const u = new THREE.Mesh(umb, std(cols[i % cols.length], { side: THREE.DoubleSide })); u.position.y = 2.5;
+    g.add(t, p, u, nameTag('🛒 ABOKI'));
+    g.children[3].position.y = 3.1;
+    g.position.set(a.x, y, a.z); scene.add(g);
+  });
+}
+try { buildKiosks(); } catch (err) { console.warn('kiosks', err); }
+function openShop() {
+  if (!nearAboki || state !== 'playing') return;
+  document.exitPointerLock?.();
+  let el = $('shop');
+  if (!el) { el = document.createElement('div'); el.id = 'shop'; el.className = 'overlay'; document.body.appendChild(el);
+    el.addEventListener('click', (e) => { const b = e.target.closest('button'); if (e.target === el || (b && b.dataset.close)) { el.classList.add('hidden'); if (usingMouse) lockPointer(); } else if (b && b.dataset.buy) net.send({ t: 'buy', item: b.dataset.buy }); }); }
+  el.innerHTML = `<div class="card shopcard"><h2>🛒 ABOKI</h2><p class="note">"Oga, wetin you wan buy?" • You get <b>₦${player.cash || 0}</b></p><div class="shopgrid">${Object.entries(SHOP).map(([k, it]) => `<button data-buy="${k}" ${(player.cash || 0) < it.price ? 'class="poor"' : ''}><b>${it.name}</b><span>₦${it.price}</span></button>`).join('')}</div><button class="ghost" data-close="1">Close</button></div>`;
+  el.classList.remove('hidden');
+}
+
+// ================================================================ armory: the gun collection
+function openArmory() {
+  let el = $('armory');
+  if (!el) { el = document.createElement('div'); el.id = 'armory'; el.className = 'overlay'; document.body.appendChild(el); el.addEventListener('click', (e) => { if (e.target === el || e.target.dataset.close) el.classList.add('hidden'); }); }
+  const bar = (v, max) => `<i><b style="width:${Math.round(clamp(v / max, 0.04, 1) * 100)}%"></b></i>`;
+  const groups = Object.entries(WEAPON_CATS).map(([cat, title]) => {
+    const list = Object.values(WEAPONS).filter((w) => w.cat === cat);
+    return `<h3>${title}</h3><div class="guns">${list.map((w) => `<div class="gun"><div class="gtop"><span class="gdot" style="background:#${(w.color || 0x888888).toString(16).padStart(6, '0')}"></span><b>${w.name}</b></div>
+      <div class="gst"><span>Damage</span>${bar(w.dmg * w.pellets, 130)}<span>Fire rate</span>${bar(1 / w.rate, 16)}<span>Range</span>${bar(w.range, 420)}</div>
+      <small>${w.melee ? 'Melee • no ammo' : w.splash ? `Explosive • ${w.mag} rocket` : `Mag ${w.mag} • ${w.pellets > 1 ? w.pellets + ' pellets' : 'reload ' + w.reload + 's'}`}</small></div>`).join('')}</div>`;
+  }).join('');
+  el.innerHTML = `<div class="card armory"><h2>🔫 ARMORY</h2><p class="note">Every weapon you fit find on Eko Island. Look for the coloured light beams, or buy from an Aboki.</p>${groups}<button class="big" data-close="1">CLOSE</button></div>`;
+  el.classList.remove('hidden');
+}
+$('armoryBtn').addEventListener('click', openArmory);
 
 // ================================================================ main loop
 let last = performance.now();
