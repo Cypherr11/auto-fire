@@ -177,3 +177,31 @@ body.touch #power { bottom: auto; top: calc(56px + env(safe-area-inset-top)); }
 #fxTint.ogun { background: radial-gradient(ellipse at center, transparent 60%, rgba(255,190,60,.4)); }
 #fxTint.dizzy { background: radial-gradient(ellipse at center, rgba(131,56,236,.12), rgba(131,56,236,.5)); }
 #pcHint { bottom: calc(86px + env(safe-area-inset-bottom)); }
+
+/* ---------- accounts, friends, party ---------- */
+.profile { margin: 8px 0 10px; padding: 12px; border-radius: 14px; background: linear-gradient(135deg, rgba(0,135,81,.35), rgba(0,0,0,.35)); border: 1px solid rgba(255,255,255,.15); text-align: left; }
+.prow { display: flex; align-items: center; gap: 10px; }
+.avatar { font-size: 30px; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 12px; background: rgba(0,0,0,.35); }
+.pmain { flex: 1; min-width: 0; } .pmain b { font-size: 18px; letter-spacing: .5px; } .pmain small { font-size: 11px; color: #9fe0bd; }
+.lvl { text-align: center; font-size: 11px; font-weight: 800; color: #ffd34d; } .lvl b { display: block; font-size: 26px; line-height: 1; }
+.xpbar { height: 7px; border-radius: 4px; background: rgba(255,255,255,.12); overflow: hidden; margin: 4px 0 2px; }
+.xpbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ffd34d, #ff8a00); transition: width .6s; }
+.pstats { display: flex; justify-content: space-around; margin: 8px 0 2px; font-size: 10px; color: #b9cfc2; letter-spacing: 1px; }
+.pstats b { display: block; font-size: 18px; color: #fff; text-align: center; }
+.tabs { display: flex; margin: 12px 0 8px; border-radius: 10px; overflow: hidden; border: 1px solid rgba(255,255,255,.2); }
+.tabs button { flex: 1; padding: 10px; border: 0; background: transparent; color: #cfe; font-weight: 800; cursor: pointer; }
+.tabs button.on { background: #008751; color: #fff; }
+#authForm input, #social input { display: block; width: 100%; box-sizing: border-box; margin: 6px 0; }
+#social .row input { flex: 1; width: auto; margin: 0; }
+.note.err { color: #ff8a80; }
+.badge { background: #e53935; color: #fff; border-radius: 9px; padding: 0 6px; font-size: 11px; margin-left: 4px; }
+.list { text-align: left; margin: 4px 0; }
+.list .it { display: flex; align-items: center; gap: 8px; padding: 7px 10px; margin: 4px 0; border-radius: 10px; background: rgba(255,255,255,.06); }
+.list .it b { flex: 1; }
+.list .it button { padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.3); background: rgba(255,255,255,.08); color: #fff; font-weight: 700; cursor: pointer; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: #666; } .dot.online { background: #3ddc84; } .dot.lobby { background: #ffd34d; } .dot.match { background: #ff8a00; }
+.list .st { font-size: 11px; color: #9ab; }
+#inviteBox { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 90; display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-radius: 14px; background: rgba(10,30,20,.95); border: 1px solid #3ddc84; color: #fff; font-weight: 700; }
+#inviteBox button { padding: 7px 12px; border-radius: 8px; border: 0; background: #3ddc84; color: #032; font-weight: 900; cursor: pointer; }
+#inviteBox button.ghost { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.3); }
+#auth, #social { z-index: 60; }

@@ -87,6 +87,38 @@
   <button class="tb sm hidden" id="bDown" data-act="down">⬇</button>
 </div>
 
+<!-- ===== ACCOUNT ===== -->
+<div id="auth" class="overlay hidden">
+  <div class="card authcard">
+    <div class="flag"><span></span><span></span><span></span></div>
+    <h1>AUTO FIRE</h1>
+    <div class="sub">SIGN IN TO PLAY ONLINE</div>
+    <div class="tabs"><button id="tabLogin" class="on">LOG IN</button><button id="tabReg">CREATE ACCOUNT</button></div>
+    <form id="authForm" autocomplete="on">
+      <input id="authUser" maxlength="14" placeholder="Username" autocomplete="username" autocapitalize="off" spellcheck="false">
+      <input id="authPass" type="password" maxlength="100" placeholder="Password (6+ characters)" autocomplete="current-password">
+      <p id="authErr" class="note err"></p>
+      <button id="authGo" class="big" type="submit">LOG IN</button>
+    </form>
+    <div class="row"><button id="authGuest" class="ghost">Play Training as guest</button></div>
+  </div>
+</div>
+<div id="social" class="overlay hidden">
+  <div class="card">
+    <h2>FRIENDS &amp; PARTY</h2>
+    <div class="sec">YOUR PARTY</div>
+    <div id="partyBox" class="list"></div>
+    <div class="sec">ADD FRIEND</div>
+    <div class="row"><input id="friendName" maxlength="14" placeholder="Username" autocomplete="off" autocapitalize="off"><button id="friendAdd" class="ghost">Send request</button></div>
+    <div id="reqList" class="list"></div>
+    <div class="sec">FRIENDS</div>
+    <div id="friendList" class="list"></div>
+    <p id="socialNote" class="note"></p>
+    <button id="socialClose" class="ghost">Close</button>
+  </div>
+</div>
+<div id="inviteBox" class="hidden"><span id="inviteTxt"></span><button id="inviteYes">JOIN</button><button id="inviteNo" class="ghost">✕</button></div>
+
 <!-- ===== MENU ===== -->
 <div id="menu" class="overlay">
   <div class="card">
@@ -94,6 +126,13 @@
     <h1>AUTO FIRE</h1>
     <div class="sub">BATTLE ROYALE · EKO ISLAND · <em>prototype v0.6</em></div>
     <p class="blurb">25 players drop onto Eko Island. Loot weapons, stay inside the zone, and be the last one standing.</p>
+    <div id="profileCard" class="profile hidden">
+      <div class="prow"><span class="avatar" id="pAvatar">⚡</span><div class="pmain"><b id="pName">-</b><div class="xpbar"><i id="pXp"></i></div><small id="pXpTxt"></small></div><div class="lvl">LV<b id="pLvl">1</b></div></div>
+      <div class="pstats"><span><b id="pKills">0</b>KILLS</span><span><b id="pWins">0</b>WINS</span><span><b id="pMatches">0</b>MATCHES</span></div>
+      <div class="row"><button id="socialBtn" class="ghost">👥 Friends &amp; Party <b id="socialBadge" class="badge hidden">0</b></button><button id="logoutBtn" class="ghost">Log out</button></div>
+      <div id="partyMini" class="note"></div>
+    </div>
+    <button id="loginOpen" class="ghost hidden">🔑 Log in / Create account (needed for online play)</button>
     <input id="nameInput" maxlength="14" placeholder="Your name (e.g. Kunle)" autocomplete="off">
     <div class="sec">CHOOSE YOUR POWER</div>
     <div id="classPick"></div>

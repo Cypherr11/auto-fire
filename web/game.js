@@ -1587,6 +1587,7 @@ function endGame(m) {
   }
   duckMusic(false); startMusic(1);
   $('eKills').textContent = m.kills;
+  if (m.xp) { $('endSub').textContent += `  +${m.xp} XP${m.levelUp ? ` — LEVEL UP! You are now level ${m.profile.level} 🎉` : ''}`; if (m.profile) showProfile(m.profile); }
   const s = Math.floor(m.time); $('eTime').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 function playerName() {
@@ -1637,15 +1638,100 @@ function startTraining() {
   net = { send: (msg) => localMatch.handle(myId, msg) };
   localMatch.start();
 }
+// ================================================================ account, friends, party
+let token = localStorage.getItem('af_token') || '', me = null, social = { friends: [], reqs: [], party: null }, menuWs = null, regMode = false;
+const api = async (path, body) => {
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { headers: { Authorization: 'Bearer ' + token } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Server error (' + r.status + ')');
+  return j;
+};
+function showProfile(p) {
+  me = p;
+  $('profileCard').classList.toggle('hidden', !p); $('loginOpen').classList.toggle('hidden', !!p); $('nameInput').classList.toggle('hidden', !!p);
+  if (!p) return;
+  $('pName').textContent = p.name; $('pLvl').textContent = p.level;
+  $('pKills').textContent = p.kills; $('pWins').textContent = p.wins; $('pMatches').textContent = p.matches;
+  $('pXp').style.width = Math.round(100 * (p.xp - p.xpLo) / Math.max(1, p.xpHi - p.xpLo)) + '%';
+  $('pXpTxt').textContent = `${p.xp - p.xpLo} / ${p.xpHi - p.xpLo} XP to level ${p.level + 1}`;
+  $('pAvatar').textContent = CLASSES[selCls]?.icon || '⚡';
+}
+function showAuth(on) { $('auth').classList.toggle('hidden', !on); if (on) setTimeout(() => $('authUser').focus(), 50); }
+function setRegMode(r) {
+  regMode = r; $('tabLogin').classList.toggle('on', !r); $('tabReg').classList.toggle('on', r);
+  $('authGo').textContent = r ? 'CREATE ACCOUNT' : 'LOG IN'; $('authErr').textContent = r ? 'Username: 3-14 letters, numbers or _' : '';
+  $('authPass').autocomplete = r ? 'new-password' : 'current-password';
+}
+$('tabLogin').addEventListener('click', () => setRegMode(false));
+$('tabReg').addEventListener('click', () => setRegMode(true));
+$('authForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('authGo').disabled = true; $('authErr').textContent = '';
+  try {
+    const j = await api(regMode ? '/api/register' : '/api/login', { username: $('authUser').value.trim(), password: $('authPass').value });
+    token = j.token; localStorage.setItem('af_token', token); $('authPass').value = '';
+    showProfile(j.profile); showAuth(false); connectMenu();
+  } catch (err) { $('authErr').textContent = err.message; }
+  $('authGo').disabled = false;
+});
+$('authGuest').addEventListener('click', () => showAuth(false));
+$('loginOpen').addEventListener('click', () => showAuth(true));
+$('logoutBtn').addEventListener('click', () => { localStorage.removeItem('af_token'); token = ''; if (menuWs) { menuWs.onclose = null; menuWs.close(); menuWs = null; } showProfile(null); showAuth(true); });
+function connectMenu() {
+  if (!token || menuWs) return;
+  const ws = menuWs = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', token }));
+  ws.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch { return; } onMenuMsg(m); };
+  ws.onclose = () => { menuWs = null; if (token) setTimeout(connectMenu, 4000); };
+}
+const menuSend = (m) => menuWs && menuWs.readyState === 1 && menuWs.send(JSON.stringify(m));
+function onMenuMsg(m) {
+  if (m.t === 'auth') { localStorage.removeItem('af_token'); token = ''; showProfile(null); if (state === 'menu') showAuth(true); }
+  else if (m.t === 'profile') showProfile(m.profile);
+  else if (m.t === 'social') { social = m; renderSocial(); }
+  else if (m.t === 'note') { $('socialNote').textContent = m.msg; if (state === 'menu' && $('social').classList.contains('hidden')) $('tip').textContent = m.msg; }
+  else if (m.t === 'pinvite') { $('inviteTxt').textContent = `🎮 ${m.from} invited you to their party`; $('inviteBox').dataset.from = m.from; $('inviteBox').classList.remove('hidden'); sfx?.('pickup'); }
+  else if (m.t === 'pgo' && state === 'menu') { setMode(m.mode); $('partyInput').value = m.code; startOnline(); }
+}
+const ST = { online: 'Online', lobby: 'In lobby', match: 'In a match', offline: 'Offline' };
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+function renderSocial() {
+  const p = social.party, lead = p && me && p.leader === me.name;
+  $('partyBox').innerHTML = p ? p.members.map((x) => `<div class="it"><i class="dot ${x.st}"></i><b>${esc(x.name)}${x.name === p.leader ? ' 👑' : ''}</b><span class="st">${ST[x.st]}</span></div>`).join('') + '<div class="row"><button class="ghost" data-pl="1">Leave party</button></div>'
+    : '<div class="note">No party yet. Invite an online friend below — the leader picks the mode and presses PLAY for everyone.</div>';
+  $('reqList').innerHTML = social.reqs.map((n) => `<div class="it">📨 <b>${esc(n)}</b><button data-fa="accept" data-n="${esc(n)}">Accept</button><button data-fa="decline" data-n="${esc(n)}">✕</button></div>`).join('');
+  const order = { online: 0, lobby: 1, match: 2, offline: 3 };
+  $('friendList').innerHTML = social.friends.length ? [...social.friends].sort((a, b) => order[a.st] - order[b.st]).map((x) => `<div class="it"><i class="dot ${x.st}"></i><b>${esc(x.name)}</b><span class="st">${ST[x.st]}</span>${x.st === 'online' ? `<button data-inv="${esc(x.name)}">Invite</button>` : ''}<button data-fa="remove" data-n="${esc(x.name)}" title="Remove friend">🗑</button></div>`).join('')
+    : '<div class="note">No friends yet. Add your guys by username!</div>';
+  const n = social.reqs.length; $('socialBadge').textContent = n; $('socialBadge').classList.toggle('hidden', !n);
+  $('partyMini').textContent = p ? (lead ? `👑 Party of ${p.members.length} — pick a mode and press PLAY ONLINE for everyone` : `In ${p.leader}'s party (${p.members.length}) — waiting for the leader to start`) : '';
+  $('playBtn').textContent = p && !lead ? 'WAITING FOR LEADER…' : p ? 'PLAY WITH PARTY 🌍' : 'PLAY ONLINE 🌍';
+}
+$('social').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.fa) { if (b.dataset.fa !== 'remove' || confirm(`Remove ${b.dataset.n} from friends?`)) menuSend({ t: 'friend', act: b.dataset.fa, name: b.dataset.n }); }
+  else if (b.dataset.inv) menuSend({ t: 'pinvite', name: b.dataset.inv });
+  else if (b.dataset.pl) menuSend({ t: 'pleave' });
+});
+$('friendAdd').addEventListener('click', () => { const n = $('friendName').value.trim(); if (n) { menuSend({ t: 'friend', act: 'request', name: n }); $('friendName').value = ''; } });
+$('friendName').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('friendAdd').click(); });
+$('socialBtn').addEventListener('click', () => { $('social').classList.remove('hidden'); $('socialNote').textContent = ''; menuSend({ t: 'social' }); });
+$('socialClose').addEventListener('click', () => $('social').classList.add('hidden'));
+$('inviteYes').addEventListener('click', () => { menuSend({ t: 'paccept', from: $('inviteBox').dataset.from }); $('inviteBox').classList.add('hidden'); });
+$('inviteNo').addEventListener('click', () => $('inviteBox').classList.add('hidden'));
+if (token) api('/api/me').then((j) => { showProfile(j.profile); connectMenu(); }).catch(() => { localStorage.removeItem('af_token'); token = ''; showProfile(null); showAuth(true); });
+else { showProfile(null); showAuth(true); }
+
 function startOnline() {
+  if (!token) return showAuth(true);
   mode = 'online';
   $('menu').classList.add('hidden'); $('lobby').classList.remove('hidden');
   $('lobbyStatus').textContent = 'Connecting to server…';
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   net = { send: (msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); } };
   const party = selMode === 'solo' ? '' : $('partyInput').value.trim().toUpperCase();
-  ws.onopen = () => { $('lobbyStatus').textContent = 'Finding players…'; ws.send(JSON.stringify({ t: 'join', name: playerName(), mode: selMode, party, cls: selCls })); };
-  ws.onmessage = (ev) => { try { onMsg(JSON.parse(ev.data)); } catch (err) { console.error(err); } };
+  ws.onopen = () => { $('lobbyStatus').textContent = 'Finding players…'; ws.send(JSON.stringify({ t: 'join', token, mode: selMode, party, cls: selCls })); };
+  ws.onmessage = (ev) => { try { const m = JSON.parse(ev.data); if (m.t === 'auth') { localStorage.removeItem('af_token'); location.reload(); return; } onMsg(m); } catch (err) { console.error(err); } };
   ws.onclose = () => {
     if (state === 'playing') {
       state = 'over'; $('end').classList.remove('hidden'); $('touch').classList.add('hidden'); stopLoops();
@@ -1653,7 +1739,14 @@ function startOnline() {
     } else if (state === 'menu') $('lobbyStatus').textContent = 'Could not reach the server. Try Training mode or check your connection.';
   };
 }
-$('playBtn').addEventListener('click', (e) => { prepInput(e); startOnline(); });
+$('playBtn').addEventListener('click', (e) => {
+  if (!token) return showAuth(true);
+  const p = social.party;
+  if (p && me && p.leader !== me.name) { $('tip').textContent = 'Only the party leader can start. Hold tight!'; return; }
+  prepInput(e);
+  if (p) return menuSend({ t: 'pstart', mode: selMode }); // server sends everyone (including me) a 'pgo'
+  startOnline();
+});
 for (const id of ['playBtn', 'trainBtn']) $(id).disabled = true;
 $('tip').textContent = 'Loading 3D models… 0%';
 loadModels((p) => ($('tip').textContent = `Loading 3D models… ${Math.round(p * 100)}%`))
