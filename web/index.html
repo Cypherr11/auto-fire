@@ -127,45 +127,50 @@
 <div id="inviteBox" class="hidden"><span id="inviteTxt"></span><button id="inviteYes">JOIN</button><button id="inviteNo" class="ghost">✕</button></div>
 
 <!-- ===== MENU ===== -->
-<div id="menu" class="overlay">
-  <div class="card">
-    <div class="flag"><span></span><span></span><span></span></div>
-    <h1>AUTO FIRE</h1>
-    <div class="sub">BATTLE ROYALE · EKO ISLAND · <em>prototype v0.7</em></div>
-    <p class="blurb">25 players drop onto Eko Island. Loot weapons, stay inside the zone, and be the last one standing.</p>
+<div id="menu" class="overlay menu2">
+  <aside class="rail">
+    <div class="brand"><div class="flag"><span></span><span></span><span></span></div><h1>AUTO FIRE</h1><div class="sub">EKO ISLAND · <em>v0.8</em></div></div>
     <div id="profileCard" class="profile hidden">
       <div class="prow"><span class="avatar" id="pAvatar">⚡</span><div class="pmain"><b id="pName">-</b><div class="xpbar"><i id="pXp"></i></div><small id="pXpTxt"></small></div><div class="lvl">LV<b id="pLvl">1</b></div></div>
       <div class="pstats"><span><b id="pKills">0</b>KILLS</span><span><b id="pWins">0</b>WINS</span><span><b id="pMatches">0</b>MATCHES</span></div>
-      <div class="row"><button id="socialBtn" class="ghost">👥 Friends &amp; Party <b id="socialBadge" class="badge hidden">0</b></button><button id="logoutBtn" class="ghost">Log out</button></div>
       <div id="partyMini" class="note"></div>
     </div>
-    <button id="loginOpen" class="ghost hidden">🔑 Log in / Create account (needed for online play)</button>
-    <input id="nameInput" maxlength="14" placeholder="Your name (e.g. Kunle)" autocomplete="off">
-    <div class="sec">CHOOSE YOUR POWER</div>
-    <div id="classPick"></div>
-    <div id="classDesc" class="note"></div>
-    <div class="sec">BATTLE ROYALE</div>
-    <div class="modes"><button data-mode="solo">SOLO</button><button data-mode="duo">DUO</button><button data-mode="squad">SQUAD</button></div>
-    <div class="sec">MULTIPLAYER</div>
-    <div class="modes"><button data-mode="tdm" title="6v6, first team to 50 kills">TEAM DEATHMATCH</button><button data-mode="ffa" title="10 players, first to 25 kills">FREE-FOR-ALL</button></div>
-    <div id="primRow" class="modes prim hidden"><button data-prim="rifle">Lagos-47</button><button data-prim="smg">Okada SMG</button><button data-prim="shotgun">Naija Pump</button><button data-prim="sniper">Long Bridge</button></div>
-    <div id="modeNote" class="note"></div>
-    <div id="partyRow" class="row"><input id="partyInput" maxlength="8" placeholder="Party code" autocomplete="off"><button id="partyBtn" class="ghost">Create code</button></div>
-    <div id="partyNote" class="note">Play with friends: same mode + same party code. Leave it empty to get random teammates.</div>
-    <button id="playBtn" class="big">PLAY ONLINE 🌍</button>
-    <div class="row">
-      <button id="trainBtn" class="ghost">Training (offline vs bots)</button>
-      <button id="armoryBtn" class="ghost">🔫 Armory</button>
-      <button id="qualityBtn" class="ghost">Graphics: HIGH</button>
-      <button id="installBtn" class="ghost hidden">📲 Install app</button>
-    </div>
-    <div class="controls">
-      <div class="desk"><b>PC:</b> WASD move · Mouse aim · Click shoot · Right-click aim · Shift sprint · Space jump · R reload · 1/2/Q switch · E grab · F enter/exit vehicle · H horn · M mute</div>
-      <div class="mob"><b>Phone:</b> Left thumb moves · Drag right side to look · 🔥 shoot · AIM / JUMP / R / ⇄</div>
-    </div>
-    <div class="vols"><label>🎵 Music <input type="range" id="musicVol" min="0" max="1" step="0.05"></label><label>🔫 Sound <input type="range" id="sfxVol" min="0" max="1" step="0.05"></label></div>
-    <div class="tip" id="tip"></div>
-  </div>
+    <button id="loginOpen" class="ghost hidden">🔑 Log in / Create account</button>
+    <input id="nameInput" maxlength="14" placeholder="Guest name" autocomplete="off">
+    <nav class="nav">
+      <button data-nav="play" class="on">▶ PLAY</button>
+      <button data-nav="loadout">🎒 LOADOUT</button>
+      <button id="armoryBtn">🔫 ARMORY</button>
+      <button id="socialBtn">👥 FRIENDS <b id="socialBadge" class="badge hidden">0</b></button>
+      <button id="qualityBtn">⚙ SETTINGS</button>
+    </nav>
+    <div class="railfoot"><button id="installBtn" class="ghost hidden">📲 Install app</button><button id="logoutBtn" class="ghost">Log out</button></div>
+  </aside>
+  <main class="mainp">
+    <section class="mtab" data-tab="play">
+      <div class="sec">BATTLE ROYALE</div>
+      <div class="modes tiles"><button data-mode="solo"><b>SOLO</b><small>25 players · last one standing</small></button><button data-mode="duo"><b>DUO</b><small>Teams of 2</small></button><button data-mode="squad"><b>SQUAD</b><small>Teams of 4</small></button></div>
+      <div class="sec">MULTIPLAYER</div>
+      <div class="modes tiles"><button data-mode="tdm"><b>TEAM DEATHMATCH</b><small>6v6 · first to 50</small></button><button data-mode="ffa"><b>FREE-FOR-ALL</b><small>10 players · first to 25</small></button></div>
+      <div id="modeNote" class="note"></div>
+      <div id="partyRow" class="row"><input id="partyInput" maxlength="8" placeholder="Party code" autocomplete="off"><button id="partyBtn" class="ghost">Create code</button></div>
+      <div id="partyNote" class="note">Tip: invite friends from 👥 FRIENDS, or share a party code.</div>
+      <div class="playrow"><button id="playBtn" class="big">PLAY ONLINE 🌍</button><button id="trainBtn" class="ghost">Training (offline)</button></div>
+      <div class="tip" id="tip"></div>
+    </section>
+    <section class="mtab hidden" data-tab="loadout">
+      <div class="sec">CHOOSE YOUR POWER</div>
+      <div id="classPick"></div>
+      <div id="classDesc" class="note"></div>
+      <div class="sec">MULTIPLAYER PRIMARY</div>
+      <div id="primRow" class="modes prim"><button data-prim="rifle">Lagos-47</button><button data-prim="m4">Eko M4</button><button data-prim="lmg">Agbada LMG</button><button data-prim="smg">Okada SMG</button><button data-prim="uzi">Area Boy Uzi</button><button data-prim="shotgun">Naija Pump</button><button data-prim="dbarrel">Double Wahala</button><button data-prim="sniper">Long Bridge</button><button data-prim="dmr">Mainland DMR</button></div>
+      <div class="controls">
+        <div class="desk"><b>PC:</b> WASD move · Mouse aim · Click shoot · Right-click aim · Shift sprint · Space jump · C crouch/slide · Z prone · R reload · Q switch · E grab · B Aboki shop · F vehicle · X power · Tab scoreboard</div>
+        <div class="mob"><b>Phone:</b> Left thumb moves · Drag right side to look · 🔥 shoot · ⤓ crouch/slide · PRONE · 🛒 shop</div>
+      </div>
+      <div class="vols hidden"><input type="range" id="musicVol" min="0" max="1" step="0.05"><input type="range" id="sfxVol" min="0" max="1" step="0.05"></div>
+    </section>
+  </main>
 </div>
 
 <div id="lobby" class="overlay hidden">

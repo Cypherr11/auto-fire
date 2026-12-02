@@ -26,7 +26,6 @@ if (isTouch) document.body.classList.add('touch');
 // graphics come from Settings (preset low / medium / high / ultra, or custom)
 const HQ = S.preset === 'custom' ? S.shadows !== 'off' || S.bloom : S.preset !== 'low', ULTRA = S.preset === 'ultra' || (S.preset === 'custom' && S.ao);
 const K = S.keys;
-$('qualityBtn').textContent = '⚙ Settings';
 $('qualityBtn').addEventListener('click', () => openSettings(false));
 $('nameInput').value = localStorage.getItem('af_name') || '';
 
@@ -1781,7 +1780,6 @@ function setMode(m) {
   selMode = m; localStorage.setItem('af_mode', m);
   for (const b of document.querySelectorAll('[data-mode]')) b.classList.toggle('on', b.dataset.mode === m);
   $('partyRow').classList.toggle('hidden', m === 'solo' || m === 'ffa');
-  $('primRow').classList.toggle('hidden', m !== 'tdm' && m !== 'ffa');
   $('modeNote').textContent = { solo: '25 players, last one standing', duo: 'Teams of 2, last team standing', squad: 'Teams of 4, last squad standing', tdm: '6v6 • respawn • first team to 50 kills or 8 min', ffa: '10 players • respawn • first to 25 kills' }[m] || '';
 }
 let selPrim = localStorage.getItem('af_prim') || 'rifle';
@@ -1835,7 +1833,7 @@ const api = async (path, body) => {
 };
 function showProfile(p) {
   me = p;
-  $('profileCard').classList.toggle('hidden', !p); $('loginOpen').classList.toggle('hidden', !!p); $('nameInput').classList.toggle('hidden', !!p);
+  $('profileCard').classList.toggle('hidden', !p); $('loginOpen').classList.toggle('hidden', !!p); $('nameInput').classList.toggle('hidden', !!p); $('logoutBtn').classList.toggle('hidden', !p);
   if (!p) return;
   $('pName').textContent = p.name; $('pLvl').textContent = p.level;
   $('pKills').textContent = p.kills; $('pWins').textContent = p.wins; $('pMatches').textContent = p.matches;
@@ -1902,7 +1900,8 @@ $('social').addEventListener('click', (e) => {
 });
 $('friendAdd').addEventListener('click', () => { const n = $('friendName').value.trim(); if (n) { menuSend({ t: 'friend', act: 'request', name: n }); $('friendName').value = ''; } });
 $('friendName').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('friendAdd').click(); });
-$('socialBtn').addEventListener('click', () => { $('social').classList.remove('hidden'); $('socialNote').textContent = ''; menuSend({ t: 'social' }); });
+$('socialBtn').addEventListener('click', () => {
+  if (!token) return showAuth(true); $('social').classList.remove('hidden'); $('socialNote').textContent = ''; menuSend({ t: 'social' }); });
 $('socialClose').addEventListener('click', () => $('social').classList.add('hidden'));
 $('inviteYes').addEventListener('click', () => { menuSend({ t: 'paccept', from: $('inviteBox').dataset.from }); $('inviteBox').classList.add('hidden'); });
 $('inviteNo').addEventListener('click', () => $('inviteBox').classList.add('hidden'));
@@ -2039,6 +2038,12 @@ function openShop() {
   el.innerHTML = `<div class="card shopcard"><h2>🛒 ABOKI</h2><p class="note">"Oga, wetin you wan buy?" • You get <b>₦${player.cash || 0}</b></p><div class="shopgrid">${Object.entries(SHOP).map(([k, it]) => `<button data-buy="${k}" ${(player.cash || 0) < it.price ? 'class="poor"' : ''}><b>${it.name}</b><span>₦${it.price}</span></button>`).join('')}</div><button class="ghost" data-close="1">Close</button></div>`;
   el.classList.remove('hidden');
 }
+
+// menu tabs (PLAY / LOADOUT)
+for (const b of document.querySelectorAll('[data-nav]')) b.addEventListener('click', () => {
+  for (const x of document.querySelectorAll('[data-nav]')) x.classList.toggle('on', x === b);
+  for (const t of document.querySelectorAll('.mtab')) t.classList.toggle('hidden', t.dataset.tab !== b.dataset.nav);
+});
 
 // ================================================================ armory: the gun collection
 function openArmory() {

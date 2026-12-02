@@ -270,3 +270,39 @@ body.touch #hudBtns { top: calc(140px + env(safe-area-inset-top)); right: auto; 
 .shopgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 10px 0; }
 .shopgrid button { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,.15); background: rgba(255,255,255,.06); color: #fff; cursor: pointer; text-align: left; }
 .shopgrid button span { color: #9be37a; font-weight: 900; } .shopgrid button.poor { opacity: .45; }
+
+/* ---------- v0.8 menu: side rail + panels (CoD-style, uncluttered) ---------- */
+#menu.menu2 { display: flex; place-items: initial; align-items: stretch; justify-content: flex-start;
+  background: linear-gradient(90deg, rgba(4,12,8,.94) 0%, rgba(4,12,8,.78) 34%, rgba(4,12,8,.25) 70%, rgba(4,12,8,.05) 100%); }
+.menu2 .rail { width: min(320px, 38vw); padding: 22px 18px calc(16px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left)); display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+.menu2 .brand { text-align: left; } .menu2 .brand .flag { margin: 0 0 8px; width: 64px; height: 6px; }
+.menu2 h1 { font-size: clamp(32px, 4.4vw, 50px); letter-spacing: 2px; line-height: 1; }
+.menu2 .sub { letter-spacing: 4px; font-size: 11px; }
+.menu2 .profile { margin: 0; }
+.menu2 #nameInput { width: 100%; margin: 0; text-align: left; }
+.menu2 .nav { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.menu2 .nav button { text-align: left; padding: 12px 14px; border: 0; border-left: 3px solid transparent; border-radius: 0 10px 10px 0; background: transparent;
+  color: #cfe3d6; font-weight: 800; font-size: 15px; letter-spacing: 2px; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+.menu2 .nav button:hover { background: rgba(255,255,255,.06); color: #fff; }
+.menu2 .nav button.on { border-left-color: #ffd34d; background: linear-gradient(90deg, rgba(255,211,77,.16), transparent); color: #fff; }
+.menu2 .railfoot { margin-top: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+.menu2 .mainp { flex: 1; display: flex; align-items: flex-end; padding: 22px calc(22px + env(safe-area-inset-right)) calc(22px + env(safe-area-inset-bottom)) 8px; overflow-y: auto; }
+.menu2 .mtab { width: min(640px, 100%); margin-left: auto; padding: 18px; border-radius: 18px; background: rgba(6,18,12,.72); border: 1px solid rgba(255,255,255,.08);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.menu2 .sec { text-align: left; margin: 6px 0; }
+.menu2 .modes.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 4px 0 10px; }
+.menu2 .modes.tiles button { text-align: left; padding: 14px; border-radius: 12px; display: flex; flex-direction: column; gap: 4px; min-height: 70px; }
+.menu2 .modes.tiles button small { font-weight: 600; font-size: 11px; letter-spacing: 0; color: #a8c4b2; }
+.menu2 .modes.tiles button.on small { color: #e8fff1; }
+.menu2 .modes.prim { flex-wrap: wrap; }
+.menu2 .playrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.menu2 .playrow .big { margin: 0; flex: 1; min-width: 220px; }
+.menu2 .tip { text-align: left; }
+.menu2 #classPick { justify-content: flex-start; }
+.menu2 .controls { text-align: left; }
+@media (max-height: 520px) { /* phones in landscape */
+  .menu2 .rail { padding-top: 10px; gap: 8px; } .menu2 h1 { font-size: 28px; } .menu2 .nav button { padding: 8px 12px; font-size: 13px; }
+  .menu2 .profile .pstats { display: none; } .menu2 .mtab { padding: 12px; } .menu2 .modes.tiles button { min-height: 52px; padding: 10px; }
+  .menu2 .mainp { padding-top: 10px; padding-bottom: 10px; align-items: flex-start; }
+}
+@media (max-width: 640px) and (orientation: portrait) { #menu.menu2 { flex-direction: column; overflow-y: auto; } .menu2 .rail { width: 100%; } .menu2 .mainp { padding: 0 12px 16px; } }
