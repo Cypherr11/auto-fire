@@ -1296,6 +1296,7 @@ function onMsg(m) {
     case 'kill': {
       addKillFeed(m.an, m.vn, m.w, m.a === myId, m.v === myId);
       if (m.a === myId) { player.kills++; hitMarker(true); toast(pick(KILL_LINES), 'gold', 1.6); sfx('kill'); }
+      if (m.a === myId && m.v !== myId) streakCall(++streak); if (m.v === myId) streak = 0;
       const a = avatars.get(m.v); if (a && a.alive) { a.alive = false; rebuildTargets(); }
       if (a && a.mate) toast(`${a.name} don fall! 😢`, 'red', 2);
       if (spectating && spectating.id === m.v) pickSpectate();
@@ -1349,6 +1350,9 @@ function showScoreboard(on) { if (!arena) return; $('scoreboard').classList.togg
 $('scoreBtn').addEventListener('click', () => showScoreboard($('scoreboard').classList.contains('hidden')));
 addEventListener('keydown', (e) => { if (e.code === 'Tab' && state === 'playing') { e.preventDefault(); showScoreboard(true); } });
 addEventListener('keyup', (e) => { if (e.code === 'Tab') showScoreboard(false); });
+let streak = 0;
+const STREAKS = { 2: 'DOUBLE KILL! 🔥', 3: 'TRIPLE KILL! 💥', 5: 'RAMPAGE — WAHALA DEY! ⚡', 7: 'UNSTOPPABLE! 👑', 10: 'OGA AT THE TOP! 🏆' };
+function streakCall(n) { const t = STREAKS[n]; if (!t) return; const el = $('callout'); el.textContent = t; el.className = 'show thunder'; clearTimeout(el._t); el._t = setTimeout(() => (el.className = ''), 1600); sfx('win', 0.5); }
 function pickSpectate() {
   spectating = [...avatars.values()].find((a) => a.mate && a.alive) || null;
   const el = $('spectate');

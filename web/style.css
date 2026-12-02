@@ -236,7 +236,7 @@ body.touch #power { bottom: auto; top: calc(56px + env(safe-area-inset-top)); }
 #rotate { display: none; position: fixed; inset: 0; z-index: 95; background: #06140d; color: #fff; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; }
 #rotate div { font-size: 64px; animation: rot 1.6s ease-in-out infinite; } #rotate b { font-size: 24px; } #rotate span { color: #9fe0bd; }
 @keyframes rot { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
-@media (orientation: portrait) { body.touch.ingame #rotate { display: flex; } }
+@media (orientation: portrait) and (pointer: coarse) { body.touch.ingame #rotate { display: flex; } }
 #callout { position: absolute; left: 50%; top: 24%; transform: translateX(-50%) scale(.6); z-index: 12; font-size: clamp(22px, 4.5vw, 52px); font-weight: 900; letter-spacing: 1px; color: #fff; text-align: center; opacity: 0; pointer-events: none;
   text-shadow: 0 0 18px var(--cc, #ffd34d), 0 3px 0 #000; transition: opacity .2s, transform .25s cubic-bezier(.2,1.6,.4,1); white-space: nowrap; }
 #callout.show { opacity: 1; transform: translateX(-50%) scale(1); }
