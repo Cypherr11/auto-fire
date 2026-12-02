@@ -30,7 +30,7 @@
   <div id="scope" class="hidden"><div class="ring"></div></div>
 
   <div id="topbar">
-    <div class="pill"><b id="alive">25</b> ALIVE</div>
+    <div class="pill" id="alivePill"><b id="alive">25</b> <span id="aliveLbl">ALIVE</span></div>
     <div class="pill"><b id="kills">0</b> KILLS</div>
     <div class="pill hidden" id="teamsPill"><b id="teamsTxt">-</b></div>
     <div class="pill" id="zoneTxt">Zone: --</div>
@@ -43,6 +43,9 @@
   <div id="downedUI" class="hidden"><b id="bleedTxt"></b><div><i id="bleedFill"></i></div></div>
   <button id="micBtn" class="hidden" title="Hold V to talk • click for open mic">🎙</button>
   <div id="pcHint" class="hidden"><b>Left-click</b> shoot • <b>Right-click</b> aim • <b>R</b> reload • <b>Shift</b> sprint • <b>F</b> vehicle • <b>G</b> revive • <b>V</b> talk • <b>T</b> quick chat • <b>X</b> POWER</div>
+  <button id="scoreBtn" class="hidden" title="Scoreboard (Tab)">📋</button>
+  <div id="scoreboard" class="hidden"></div>
+  <div id="respawnTxt" class="hidden"></div>
   <button id="muteBtn" title="Mute (M)">🔊</button>
   <div id="spectate" class="hidden"></div>
   <div id="alt" class="hidden">ALT <b id="altv">0</b>m</div>
@@ -137,7 +140,12 @@
     <div class="sec">CHOOSE YOUR POWER</div>
     <div id="classPick"></div>
     <div id="classDesc" class="note"></div>
+    <div class="sec">BATTLE ROYALE</div>
     <div class="modes"><button data-mode="solo">SOLO</button><button data-mode="duo">DUO</button><button data-mode="squad">SQUAD</button></div>
+    <div class="sec">MULTIPLAYER</div>
+    <div class="modes"><button data-mode="tdm" title="6v6, first team to 50 kills">TEAM DEATHMATCH</button><button data-mode="ffa" title="10 players, first to 25 kills">FREE-FOR-ALL</button></div>
+    <div id="primRow" class="modes prim hidden"><button data-prim="rifle">Lagos-47</button><button data-prim="smg">Okada SMG</button><button data-prim="shotgun">Naija Pump</button><button data-prim="sniper">Long Bridge</button></div>
+    <div id="modeNote" class="note"></div>
     <div id="partyRow" class="row"><input id="partyInput" maxlength="8" placeholder="Party code" autocomplete="off"><button id="partyBtn" class="ghost">Create code</button></div>
     <div id="partyNote" class="note">Play with friends: same mode + same party code. Leave it empty to get random teammates.</div>
     <button id="playBtn" class="big">PLAY ONLINE 🌍</button>

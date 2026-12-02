@@ -205,3 +205,14 @@ body.touch #power { bottom: auto; top: calc(56px + env(safe-area-inset-top)); }
 #inviteBox button { padding: 7px 12px; border-radius: 8px; border: 0; background: #3ddc84; color: #032; font-weight: 900; cursor: pointer; }
 #inviteBox button.ghost { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.3); }
 #auth, #social { z-index: 60; }
+
+/* ---------- multiplayer arena modes ---------- */
+.modes.prim button { padding: 7px 10px; font-size: 12px; }
+#scoreBtn { position: absolute; top: 56px; right: 12px; z-index: 6; width: 40px; height: 40px; border-radius: 10px; border: 1px solid rgba(255,255,255,.3); background: rgba(0,0,0,.45); color: #fff; font-size: 18px; pointer-events: auto; }
+#scoreboard { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 20; min-width: min(520px, 92vw); max-height: 80vh; overflow: auto; padding: 14px; border-radius: 14px; background: rgba(5,15,10,.92); border: 1px solid rgba(255,255,255,.2); color: #fff; pointer-events: auto; }
+#scoreboard h3 { margin: 0 0 8px; text-align: center; letter-spacing: 1px; }
+#scoreboard table { width: 100%; border-collapse: collapse; font-size: 13px; }
+#scoreboard td, #scoreboard th { padding: 4px 8px; text-align: left; } #scoreboard th { color: #9fe0bd; font-size: 11px; }
+#scoreboard tr.me td { color: #ffd34d; font-weight: 800; } #scoreboard tr.t1 td:first-child { border-left: 3px solid #3ddc84; } #scoreboard tr.t2 td:first-child { border-left: 3px solid #ff5252; }
+#respawnTxt { position: absolute; left: 50%; top: 38%; transform: translateX(-50%); font-size: 30px; font-weight: 900; color: #fff; text-shadow: 0 2px 8px #000; z-index: 15; text-align: center; }
+#respawnTxt { white-space: pre-line; }

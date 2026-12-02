@@ -873,6 +873,7 @@ const player = {
   hp: 100, armor: 0, alive: true, kills: 0, pos: new THREE.Vector3(), vy: 0, onGround: false, landed: false,
   yaw: 0, pitch: 0, slots: [mkWeapon('pistol'), null], cur: 0, reloadT: 0, fireCd: 0, moving: false, ads: false, lowWarned: false,
 };
+let arena = null, arenaScore = null; // multiplayer arena modes (tdm / ffa)
 let state = 'menu', mode = null, myId = 0, aliveCount = 0, teamsAlive = 0, myTeam = 0, gameMode = 'solo';
 let net = null; // { send(msg) }
 let localMatch = null, localAcc = 0;
@@ -969,7 +970,12 @@ function updateTeamPanel() {
 }
 function updateHUD(dt) {
   const w = player.slots[player.cur];
-  setText('alive', String(aliveCount)); setText('kills', String(player.kills)); setText('zoneTxt', zoneText());
+  if (arena) {
+    const sc = arenaScore ? arenaScore.sc : {}, tl = arenaScore ? arenaScore.tl : arena.time;
+    if (gameMode === 'tdm') setText('alive', `YOU ${sc[myTeam] || 0} — ${sc[3 - myTeam] || 0} THEM`);
+    else setText('alive', `${player.kills} / ${arena.goal}`);
+    setText('kills', String(player.kills)); setText('zoneTxt', `⏱ ${Math.floor(tl / 60)}:${String(tl % 60).padStart(2, '0')}`);
+  } else { setText('alive', String(aliveCount)); setText('kills', String(player.kills)); setText('zoneTxt', zoneText()); }
   if (gameMode !== 'solo') setText('teamsTxt', `${teamsAlive} ${gameMode === 'duo' ? 'DUOS' : 'SQUADS'}`);
   $('zoneTxt').classList.toggle('warn', zone.mode === 'shrink' || outsideZone(player.pos));
   setText('wName', w.def.name + (player.reloadT > 0 ? ' — reloading…' : ''));
@@ -1102,8 +1108,15 @@ function onMsg(m) {
       $('teamsPill').classList.toggle('hidden', gameMode === 'solo');
       player.pos.set(m.spawn.x, 150, m.spawn.z);
       player.yaw = Math.atan2(m.spawn.x, m.spawn.z);
+      arena = m.arena || null;
+      if (arena) {
+        player.pos.y = m.spawn.y; player.landed = true;
+        player.slots = [mkWeapon('pistol'), mkWeapon(arena.prim)]; player.cur = 1;
+        $('aliveLbl').textContent = gameMode === 'tdm' ? '' : 'KILLS TO WIN'; $('scoreBtn').classList.remove('hidden'); $('teamsPill').classList.add('hidden');
+      }
       aliveCount = m.ents.length;
       beginPlay(m.ents.filter((e) => e[2]).length);
+      if (arena) { buildVM(player.slots[1].def); stopMusic(3); toast(gameMode === 'tdm' ? `TEAM DEATHMATCH — first team to ${arena.goal} kills! 🔫` : `FREE-FOR-ALL — first to ${arena.goal} kills! 🔥`, 'gold', 3); }
       if (mode === 'online' && gameMode !== 'solo') { // squad voice chat with the human teammates
         const ids = m.ents.filter((e) => e[3] === myTeam && e[2] && e[0] !== myId).map((e) => e[0]);
         voice = new Voice(net.send, myId);
@@ -1213,7 +1226,13 @@ function onMsg(m) {
       if (spectating && spectating.id === m.v) pickSpectate();
       break;
     }
-    case 'dead': { // I'm down but my team still dey fight
+    case 'dead': if (arena) { // arena: respawn in a few seconds
+      player.alive = false; player.downed = false; document.exitPointerLock?.(); sfx('lose');
+      const el = $('respawnTxt'); el.classList.remove('hidden');
+      let n = m.respawn || 4; const tickR = () => { if (player.alive || state !== 'playing') return el.classList.add('hidden'); el.textContent = `${m.killer ? m.killer + ' take you out 💀' : 'You don fall 💀'}\nRespawning in ${n}…`; n--; if (n >= 0) setTimeout(tickR, 1000); };
+      tickR(); break;
+    } // falls through for battle royale
+    case 'dead_br': { // I'm down but my team still dey fight
       player.alive = false; player.downed = false; myVeh = null; mySeat = -1; stopRevive();
       document.exitPointerLock?.();
       sfx('lose');
@@ -1221,6 +1240,16 @@ function onMsg(m) {
       toast('You don fall! Your team still dey fight 💪', 'red', 3);
       break;
     }
+    case 'respawn': {
+      if (m.id === myId) {
+        Object.assign(player, { alive: true, hp: 100, downed: false, landed: true, vy: 0 }); player.pos.set(m.x, m.y, m.z);
+        for (const w of player.slots) if (w) { w.mag = w.def.mag; w.reserve = w.def.reserve; }
+        $('respawnTxt').classList.add('hidden'); toast('Back in the fight! 💪', 'gold', 1.2);
+      } else { const a = avatars.get(m.id); if (a) { a.alive = true; a.downed = false; a.root.position.set(m.x, m.y, m.z); rebuildTargets(); } }
+      break;
+    }
+    case 'refill': for (const w of player.slots) if (w) w.reserve = Math.max(w.reserve, w.def.reserve); break;
+    case 'score': arenaScore = m; if (!$('scoreboard').classList.contains('hidden')) renderScoreboard(); break;
     case 'loot+': for (const [id, type, x, y, z] of m.items) addLoot(id, type, x, y, z); break;
     case 'lootRm': dropLoot(m.id); if (m.by === myId) gotLoot(m.type, m.id); break;
     case 'zmsg': toast(m.text, 'blue', 2.5); sfx('zone'); break;
@@ -1233,6 +1262,18 @@ function onMsg(m) {
     case 'end': endGame(m); break;
   }
 }
+function renderScoreboard() {
+  const sb = $('scoreboard'); if (!arenaScore) { sb.innerHTML = '<h3>SCOREBOARD</h3>'; return; }
+  const name = (id) => (id === myId ? (me ? me.name : 'You') : avatars.get(id)?.name || '?');
+  const rows = arenaScore.rows.slice().sort((p, q) => q[1] - p[1] || p[2] - q[2]);
+  const sc = arenaScore.sc;
+  const head = gameMode === 'tdm' ? `YOUR TEAM ${sc[myTeam] || 0} — ${sc[3 - myTeam] || 0} ENEMY` : `FREE-FOR-ALL • first to ${arenaScore.goal}`;
+  sb.innerHTML = `<h3>${head}</h3><table><tr><th>#</th><th>PLAYER</th><th>K</th><th>D</th></tr>${rows.map((r, i) => `<tr class="${r[0] === myId ? 'me' : ''} ${gameMode === 'tdm' ? (teamOf.get(r[0]) === myTeam ? 't1' : 't2') : ''}"><td>${i + 1}</td><td>${esc(name(r[0]))}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</table>`;
+}
+function showScoreboard(on) { if (!arena) return; $('scoreboard').classList.toggle('hidden', !on); if (on) renderScoreboard(); }
+$('scoreBtn').addEventListener('click', () => showScoreboard($('scoreboard').classList.contains('hidden')));
+addEventListener('keydown', (e) => { if (e.code === 'Tab' && state === 'playing') { e.preventDefault(); showScoreboard(true); } });
+addEventListener('keyup', (e) => { if (e.code === 'Tab') showScoreboard(false); });
 function pickSpectate() {
   spectating = [...avatars.values()].find((a) => a.mate && a.alive) || null;
   const el = $('spectate');
@@ -1576,7 +1617,13 @@ function endGame(m) {
   $('touch').classList.add('hidden');
   $('end').classList.remove('hidden');
   $('place').textContent = '#' + m.place;
-  if (m.won) {
+  $('scoreboard').classList.add('hidden'); $('respawnTxt').classList.add('hidden');
+  if (m.arena) {
+    const sc = m.sc || {};
+    $('endTitle').textContent = m.won ? (m.team ? 'YOUR TEAM WIN AM! 🏆' : 'NA YOU BE OGA! 🏆') : m.place === 1 ? 'DRAW! 🤝' : m.team ? 'YOUR TEAM LOSE 💀' : 'YOU NO WIN THIS ONE 💀';
+    $('endSub').textContent = (m.team ? `Score ${sc[m.myTeam] || 0} — ${sc[3 - m.myTeam] || 0}. ` : '') + `K/D ${m.kills}/${m.deaths}. MVP: ${m.mvp} ⭐`;
+    sfx(m.won ? 'win' : 'lose');
+  } else if (m.won) {
     $('endTitle').textContent = m.team ? 'NA UNA WIN AM! 🏆' : 'NA YOU WIN AM! 🏆';
     $('endSub').textContent = m.team ? 'Your squad run Eko Island! Jollof dey wait una for house! 🍛' : 'Last one standing for Eko Island. Jollof dey wait you for house! 🍛';
     sfx('win');
@@ -1599,8 +1646,14 @@ let selMode = localStorage.getItem('af_mode') || 'squad';
 function setMode(m) {
   selMode = m; localStorage.setItem('af_mode', m);
   for (const b of document.querySelectorAll('[data-mode]')) b.classList.toggle('on', b.dataset.mode === m);
-  $('partyRow').classList.toggle('hidden', m === 'solo');
+  $('partyRow').classList.toggle('hidden', m === 'solo' || m === 'ffa');
+  $('primRow').classList.toggle('hidden', m !== 'tdm' && m !== 'ffa');
+  $('modeNote').textContent = { solo: '25 players, last one standing', duo: 'Teams of 2, last team standing', squad: 'Teams of 4, last squad standing', tdm: '6v6 • respawn • first team to 50 kills or 8 min', ffa: '10 players • respawn • first to 25 kills' }[m] || '';
 }
+let selPrim = localStorage.getItem('af_prim') || 'rifle';
+function setPrim(p) { selPrim = p; localStorage.setItem('af_prim', p); for (const b of document.querySelectorAll('[data-prim]')) b.classList.toggle('on', b.dataset.prim === p); }
+for (const b of document.querySelectorAll('[data-prim]')) b.addEventListener('click', () => setPrim(b.dataset.prim));
+setPrim(selPrim);
 for (const b of document.querySelectorAll('[data-mode]')) b.addEventListener('click', () => setMode(b.dataset.mode));
 setMode(selMode);
 $('partyBtn').addEventListener('click', () => {
@@ -1634,7 +1687,7 @@ $('installBtn').addEventListener('click', async () => { if (!installEvt) return;
 function startTraining() {
   mode = 'local';
   localMatch = new Match((to, msg) => { if (to == null || to === myId) onMsg(msg); }, { mode: selMode, teamSize: MODES[selMode] });
-  myId = localMatch.addHuman(playerName(), '', selCls);
+  myId = localMatch.addHuman(me ? me.name : playerName(), '', selCls, selPrim);
   net = { send: (msg) => localMatch.handle(myId, msg) };
   localMatch.start();
 }
@@ -1729,8 +1782,8 @@ function startOnline() {
   $('lobbyStatus').textContent = 'Connecting to server…';
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   net = { send: (msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); } };
-  const party = selMode === 'solo' ? '' : $('partyInput').value.trim().toUpperCase();
-  ws.onopen = () => { $('lobbyStatus').textContent = 'Finding players…'; ws.send(JSON.stringify({ t: 'join', token, mode: selMode, party, cls: selCls })); };
+  const party = selMode === 'solo' || selMode === 'ffa' ? '' : $('partyInput').value.trim().toUpperCase();
+  ws.onopen = () => { $('lobbyStatus').textContent = 'Finding players…'; ws.send(JSON.stringify({ t: 'join', token, mode: selMode, party, cls: selCls, prim: selPrim })); };
   ws.onmessage = (ev) => { try { const m = JSON.parse(ev.data); if (m.t === 'auth') { localStorage.removeItem('af_token'); location.reload(); return; } onMsg(m); } catch (err) { console.error(err); } };
   ws.onclose = () => {
     if (state === 'playing') {
@@ -1774,7 +1827,10 @@ function tick(dt, now, paused = false) {
       localAcc += dt;
       while (localAcc >= 1 / 15) { localAcc -= 1 / 15; localMatch.tick(1 / 15); }
     }
-    if (state === 'playing' && !paused) { if (player.alive) updatePlayer(dt); else spectateCamera(dt); }
+    if (state === 'playing' && !paused) {
+      if (player.alive) { updatePlayer(dt); if (arena) { const d = Math.hypot(player.pos.x, player.pos.z); if (d > arena.r) { player.pos.x *= arena.r / d; player.pos.z *= arena.r / d; } } }
+      else spectateCamera(dt);
+    }
     updateVehicles(dt, t);
     camera.updateMatrixWorld(); _pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _frustum.setFromProjectionMatrix(_pv);
     for (const a of avatars.values()) {

@@ -144,10 +144,11 @@ wss.on('connection', (ws) => {
       if (!u) { tell(ws, { t: 'auth' }); return ws.close(); }
       acct = lc(u); setClass(u, String(msg.cls || ''));
       const mode = MODES[msg.mode] ? msg.mode : 'solo';
-      if (!lobbies[mode] || lobbies[mode].state !== 'lobby') lobbies[mode] = newLobby(mode);
+      const cap = { tdm: 12, ffa: 10 }[mode] || 25;
+      if (!lobbies[mode] || lobbies[mode].state !== 'lobby' || lobbies[mode].humans.length >= cap) lobbies[mode] = newLobby(mode);
       match = lobbies[mode];
       const party = String(msg.party || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
-      id = match.addHuman(u.name, party, String(msg.cls || ''));
+      id = match.addHuman(u.name, party, String(msg.cls || ''), String(msg.prim || ''));
       match.sockets.set(id, ws); match.users.set(id, u);
       playing.set(acct, match); notifyFriends(acct);
       ws.send(JSON.stringify({ t: 'joined', id }));
