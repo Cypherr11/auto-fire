@@ -49,6 +49,17 @@ export const CLASSES = {
   agbero:   { name: 'Agbero', icon: '🏃🏾', power: 'Owo Da!', cd: 25, desc: 'Double speed for 5s and heal 20. Nobody fit catch you.' },
 };
 export const CKEYS = Object.keys(CLASSES);
+// Battle pass: 30 tiers, one every 400 account XP. Rewards are cosmetic.
+export const PASS = Array.from({ length: 30 }, (_, i) => {
+  const t = i + 1, R = [
+    ['title', 'Fresh Boy'], ['skin', 'Naija Green', 0x2fbf71], ['title', 'Area Commander'], ['skin', 'Ankara', 0xff8a00], ['card', 'Eko Sunset'], ['title', 'Agbero Chairman'],
+    ['skin', 'Desert Camo', 0xc2a46b], ['title', 'Lagos Big Boy'], ['skin', 'Midnight', 0x3a3f58], ['card', 'Third Mainland'], ['title', 'Jollof General'], ['skin', 'Chrome', 0xd8dde3],
+    ['title', 'Odogwu'], ['skin', 'Royal Purple', 0x8f5bd6], ['card', 'Owambe Night'], ['title', 'Eko Legend'], ['skin', 'Blood Red', 0xc1121f], ['title', 'No Gree For Anybody'],
+    ['skin', 'Ocean', 0x1f8fbf], ['card', 'Bar Beach'], ['title', 'Oga Patapata'], ['skin', 'Gold', 0xffc93c], ['title', 'Sharp Shooter'], ['skin', 'Ivory', 0xf1e9d2],
+    ['card', 'Harmattan'], ['title', 'Kabiyesi'], ['skin', 'Neon', 0x39ff14], ['title', 'Baba Nla'], ['skin', 'Diamond', 0x9ef0ff], ['title', 'AUTO FIRE KING 👑'],
+  ][i];
+  return { tier: t, xp: t * 400, type: R[0], name: R[1], value: R[2] };
+});
 export const LADDER = ['uzi', 'smg', 'dbarrel', 'shotgun', 'm4', 'rifle', 'lmg', 'dmr', 'sniper', 'deagle', 'pistol', 'knife']; // Gun Game order
 export const THROWABLES = { frag: { name: 'Frag grenade', icon: '💣', fuse: 1.6, dmg: 100, r: 6.5 }, molotov: { name: 'Molotov (Ogogoro bottle)', icon: '🔥', fuse: 0.9, dps: 20, r: 3.8, burn: 5 } };
 // outfits unlocked by account level (uniform colour)
@@ -126,6 +137,7 @@ export function terrainH(x, z) {
   return h;
 }
 // roads (axis-aligned so the minimap stays simple); painted onto the terrain by the game
+export const YARD = { x: -150, z: -150 }; // Kirikiri comeback pit
 export const ROADS = [
   [-150, -78, 150, -78], [-150, 0, -30, 0], [30, 0, 150, 0], [-150, 85, 150, 85],
   [0, -150, 0, -30], [0, 30, 0, 150], [-75, -150, -75, 150], [75, -150, 75, 150],
@@ -246,7 +258,7 @@ function buildIsland() {
   // ---------- pads first (so every height below is final)
   const sq = pad(0, 0, 30), cbd = pad(-108, -112, 34), brk = pad(10, -118, 34), mkt = pad(112, -112, 30);
   pad(95, -15, 10); pad(45, 55, 31); pad(112, 112, 34); pad(-100, 95, 22, 1.4); pad(-132, 130, 13, -0.7);
-  pad(-140, -40, 20); pad(-35, 135, 28); pad(-60, -45, 11); pad(-100, 25, 13); pad(-40, 45, 26); pad(45, -50, 18);
+  pad(-140, -40, 20); pad(-150, -150, 15); pad(-35, 135, 28); pad(-60, -45, 11); pad(-100, 25, 13); pad(-40, 45, 26); pad(45, -50, 18);
 
   // ---------- Freedom Square: plaza, statue, shops around the edge
   box('plain', 0, sq - 0.05, 0, 44, 0.1, 44, 0xcfc4ae, false);
@@ -342,6 +354,13 @@ function buildIsland() {
   // ---------- lone farmhouses + shacks out in the hills (CoD-style points of interest)
   for (const [hx, hz] of [[-130, -140], [140, -60], [-20, -50], [100, 40], [-150, 60], [20, 100], [-90, -70], [130, 150], [-60, 160], [60, 150]]) if (clear(hx, hz, 8, 7)) house(hx, hz, 7, 6, 1, pk(WALLS), pk(['s', 'n', 'e', 'w']));
 
+  // ---------- Kirikiri Yard: walled 1v1 comeback pit (no doors, roofed by an invisible net so nobody drops in)
+  { const x = YARD.x, z = YARD.z, y = G(x, z), W = 26, Hh = 9;
+    for (const s of [-1, 1]) { box('build', x, y, z + s * W / 2, W + 0.6, Hh, 0.6, 0x8a8478, true, false); box('build', x + s * W / 2, y, z, 0.6, Hh, W, 0x8a8478, true, false); }
+    for (const [ox, oz] of [[-4, -5], [4, 5], [0, 0], [-6, 6], [6, -6]]) box('plain', x + ox, y, z + oz, 1.6, 1.3, 1.6, 0x8a5a2b);
+    col(x - W / 2, x + W / 2, z - W / 2, z + W / 2, y + Hh, y + Hh + 0.3);
+    sign(x, y + Hh + 1.6, z + W / 2 + 0.5, 9, 1.8, 0, 6); }
+
   // ---------- roads: lamps, okadas, bus stops, billboards
   for (const [x1, z1, x2, z2] of ROADS) {
     const len = Math.hypot(x2 - x1, z2 - z1), dx = (x2 - x1) / len, dz = (z2 - z1) / len;
@@ -365,6 +384,8 @@ function buildIsland() {
 
   // ---------- vehicles
   for (const [x, z, yaw] of [[-140, -40, 0], [-136, -30, 0], [-75, 40, 0], [75, -30, 0], [0, -100, 0], [-30, 85, Math.PI / 2], [110, 85, Math.PI / 2], [40, 0, Math.PI / 2]]) spawns.push({ type: 'danfo', x, z, yaw });
+  for (const [x, z, yaw] of [[-70, -10, 0], [80, 20, 0], [6, 60, Math.PI / 2], [-80, 100, 0], [70, -90, 0], [-20, -78, Math.PI / 2], [120, 85, Math.PI / 2], [-130, -70, 0]]) spawns.push({ type: 'okada', x, z, yaw });
+  for (const [x, z, yaw] of [[-140, -25, 0], [110, -80, Math.PI / 2], [-40, 90, Math.PI / 2], [30, 0, Math.PI / 2], [80, 120, 0]]) spawns.push({ type: 'keke', x, z, yaw });
   for (const [x, z, yaw] of [[HALF + 6.5, 70, 0], [-HALF - 6.5, -30, 0], [20, HALF + 6.5, Math.PI / 2], [-60, -HALF - 6.5, Math.PI / 2], [HALF + 6.5, -120, 0]]) spawns.push({ type: 'boat', x, z, yaw });
   return { colliders, parts, npcs, water, spawns, lootSpots };
 }
@@ -375,6 +396,8 @@ export const VEHICLE_SPAWNS = WORLD.spawns;
 export const VEHICLES = {
   danfo:   { name: 'Danfo', seats: [[0.65, 1.25, -1.9], [-0.65, 1.25, -0.7], [0.65, 1.25, -0.7], [-0.65, 1.25, 0.6], [0.65, 1.25, 0.6], [0, 1.25, 1.9]], r: 2.0, maxSpeed: 21, accel: 11 },
   boat:    { name: 'Speedboat', seats: [[0, 0.55, 1.5], [0, 0.55, 0.3], [-0.55, 0.55, -0.9], [0.55, 0.55, -0.9]], r: 1.6, maxSpeed: 24, accel: 13 },
+  okada:   { name: 'Okada', seats: [[0, 1.0, 0.1], [0, 1.05, 0.75]], r: 0.9, maxSpeed: 27, accel: 15 },
+  keke:    { name: 'Keke Napep', seats: [[0, 1.0, -0.5], [-0.45, 1.0, 0.7], [0.45, 1.0, 0.7]], r: 1.3, maxSpeed: 17, accel: 9 },
   chopper: { name: 'Chopper', seats: [[-0.45, 0.95, -1.0], [0.45, 0.95, -1.0], [-1.15, 0.95, 0.6], [1.15, 0.95, 0.6]], r: 3.2, maxSpeed: 34, accel: 12 },
 };
 export const VKEYS = Object.keys(VEHICLES);

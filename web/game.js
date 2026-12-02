@@ -10,7 +10,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { CLASSES, CKEYS, WEAPON_CATS, ABOKI_SPOTS, SHOP, THROWABLES, OUTFITS } from '/shared/world.js';
+import { CLASSES, CKEYS, WEAPON_CATS, ABOKI_SPOTS, SHOP, THROWABLES, OUTFITS, PASS } from '/shared/world.js';
 import { terrainH, onRoad } from '/shared/world.js';
 import { HALF, WORLD, WEAPONS, WKEYS, ZONE_PHASES, CANOPY, LOCATIONS, NPC_SPOTS, VEHICLES, VKEYS, clamp, groundHeight, pushOut, locationAt, isWater, waterLevel, seatPos } from '/shared/world.js';
 import { Match, MODES } from '/shared/sim.js';
@@ -454,13 +454,25 @@ async function loadModels(onProgress) {
       const g = await loader.loadAsync('/models/human.glb');
       const clips = {}; for (const c of g.animations) clips[c.name] = c;
       MODELS.human = { scene: g.scene, clips };
+      try { // second operator: no helmet (same Mixamo skeleton, so the soldier's animations drive her too)
+        const g2 = await loader.loadAsync('/models/human2.glb'); g2.scene.updateMatrixWorld(true);
+        const box = new THREE.Box3(); g2.scene.traverse((o) => { if (o.isMesh) box.expandByObject(o, true); });
+        const hgt = box.max.y - box.min.y;
+        const c2 = {}; for (const [n, c] of Object.entries(clips)) { const k = c.clone(); k.tracks = k.tracks.filter((t) => !t.name.startsWith('mixamorigHips.')); c2[n] = k; } // her hip bone is oriented differently: keep it in its rest pose
+        MODELS.human2 = { scene: g2.scene, scale: hgt > 0.5 ? 1.72 / Math.max(hgt, 1.8) : 1, clips: c2 };
+      } catch (err) { console.warn('second character failed', err); }
     } catch (err) { console.warn('realistic character failed to load; using toon models', err); }
   }
 }
 
 const HITBOX_M = new THREE.MeshBasicMaterial({ visible: false });
 const HUMAN_TINT = [0xffffff, 0xe8d3b0, 0xc9d6c0, 0xd8c4c4, 0xbfc9d9, 0xd9d0b8]; // subtle uniform variations
-const _hv = new THREE.Vector3();
+const _hv = new THREE.Vector3(), _ad = new THREE.Vector3(), _ba = new THREE.Vector3(), _bb = new THREE.Vector3(), _bq = new THREE.Quaternion(), _bq2 = new THREE.Quaternion(), _bq3 = new THREE.Quaternion();
+function aimBone(bone, child, dir) { // rotate a bone so its child sits in world direction 'dir'
+  bone.getWorldPosition(_ba); child.getWorldPosition(_bb); _bb.sub(_ba).normalize();
+  _bq.setFromUnitVectors(_bb, dir); bone.getWorldQuaternion(_bq2); _bq.multiply(_bq2);
+  bone.parent.getWorldQuaternion(_bq3); bone.quaternion.copy(_bq3.invert().multiply(_bq)); bone.updateMatrixWorld(true);
+}
 const HB_BODY = new THREE.BoxGeometry(0.6, 1.35, 0.45), HB_HEAD = new THREE.SphereGeometry(0.22, 8, 6);
 class Avatar {
   constructor(id, name, human) {
@@ -510,26 +522,38 @@ class Avatar {
     this.animAcc = 0;
   }
   buildHuman(v) { // realistic rigged soldier (three.js example model), uniform tinted per avatar
-    const model = cloneSkinned(MODELS.human.scene);
+    const alt = !!MODELS.human2 && this.id % 2 === 1;
+    const model = cloneSkinned(alt ? MODELS.human2.scene : MODELS.human.scene);
+    if (alt) { model.scale.multiplyScalar(MODELS.human2.scale); this.alt = true; }
     const tint = HUMAN_TINT[v % HUMAN_TINT.length];
     const cache = new Map();
     model.traverse((o) => {
-      if (o.isBone && o.name === 'mixamorigRightHand') this.hand = o;
+      if (o.isBone) { if (o.name === 'mixamorigRightHand') this.hand = o; else if (/^mixamorig(Right|Left)(Arm|ForeArm|Hand)$/.test(o.name)) (this.bones ||= {})[o.name.slice(9)] = o; }
       if (!o.isMesh) return;
       o.castShadow = HQ; o.frustumCulled = false;
-      if (!cache.has(o.material)) { const c = o.material.clone(); if (!/visor/i.test(c.name)) c.color.setHex(tint); cache.set(o.material, c); }
+      if (!cache.has(o.material)) { const c = o.material.clone(); if (!/visor/i.test(c.name) && !this.alt) c.color.setHex(tint); cache.set(o.material, c); }
       o.material = cache.get(o.material);
     });
     this.tintMats = [...cache.values()].filter((m) => !/visor/i.test(m.name));
     this.realistic = true; this.model = model; this.body.add(model);
     this.mixer = new THREE.AnimationMixer(model); this.actions = {};
-    for (const [n, c] of Object.entries(MODELS.human.clips)) if (n !== 'TPose') this.actions[n] = this.mixer.clipAction(c);
+    for (const [n, c] of Object.entries(this.alt ? MODELS.human2.clips : MODELS.human.clips)) if (n !== 'TPose') this.actions[n] = this.mixer.clipAction(c);
     this.play('Idle', 0);
     this.guns = {}; this.setWeapon('pistol');
     const hb = new THREE.Mesh(HB_BODY, HITBOX_M); hb.position.y = 0.78; hb.userData = { av: this, head: false };
     const hh = new THREE.Mesh(HB_HEAD, HITBOX_M); hh.position.y = 1.58; hh.userData = { av: this, head: true };
     this.body.add(hb, hh); this.hits.push(hb, hh); this.hb = hb; this.hh = hh;
     this.animAcc = 0;
+  }
+  aimPose() { // point the arms forward like holding a rifle (works for any Mixamo skeleton)
+    const b = this.bones; if (!b.RightArm || !b.RightForeArm || !b.LeftArm || !b.LeftForeArm || !b.RightHand || !b.LeftHand) return;
+    this.model.updateMatrixWorld(true);
+    const yaw = this.root.rotation.y, fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    const dir = (f, r, u) => _ad.set(fx * f + rx * r, u, fz * f + rz * r).normalize();
+    aimBone(b.RightArm, b.RightForeArm, dir(0.55, 0.12, -0.75));
+    aimBone(b.RightForeArm, b.RightHand, dir(1, -0.35, 0.15));
+    aimBone(b.LeftArm, b.LeftForeArm, dir(0.65, -0.05, -0.65));
+    aimBone(b.LeftForeArm, b.LeftHand, dir(1, 0.45, 0.2));
   }
   setTeamTint(hex) { if (this.tintMats) for (const m of this.tintMats) m.color.setHex(hex); }
   updateHuman(dt) {
@@ -552,12 +576,13 @@ class Avatar {
       // aim pose: lean the chest forward a little, more while shooting (on top of the animation)
       this.spine ||= this.model.getObjectByName('mixamorigSpine2');
       if (this.spine) this.spine.rotation.x += this.shootT > 0 ? 0.18 : 0.08;
+      if (this.bones && this.speed < 3.5) this.aimPose(); // hold the gun up (running keeps the run animation's arms)
     }
     // the gun follows the right hand and points where the character faces
     const g = this.guns[this.wkey];
     if (g && this.hand) {
       this.hand.getWorldPosition(_hv); this.root.worldToLocal(_hv);
-      g.position.set(_hv.x * 0.6, _hv.y + (this.shootT > 0 ? 0.25 : 0.12), _hv.z - 0.18);
+      if (this.bones && this.speed < 3.5) g.position.copy(_hv); else g.position.set(_hv.x * 0.6, _hv.y + 0.12, _hv.z - 0.18);
     }
   }
   play(name, fade = 0.2) {
@@ -675,7 +700,12 @@ function vmify(obj) { // draw the gun on top of the world so it never clips into
   });
   return obj;
 }
-function buildVM(def) {
+function skinVM() { // battle pass weapon skin tints the gun you hold
+  const p = S.skin && PASS[S.skin - 1]; if (!p || passTier() < p.tier) return;
+  vm.traverse((o) => { if (o.isMesh && o.material && o.material.color && o.renderOrder !== 1000) { o.material = o.material.clone(); o.material.color.lerp(new THREE.Color(p.value), 0.65); } });
+}
+function buildVM(def) { buildVMInner(def); skinVM(); }
+function buildVMInner(def) {
   while (vm.children.length) vm.remove(vm.children[0]);
   const mat = (color, metal = 0.55) => new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: 0.4, depthTest: false, depthWrite: false });
   const add = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.renderOrder = 999; vm.add(o); return o; };
@@ -775,6 +805,21 @@ function vehMesh(type, id) {
     add(B(1.2, 0.5, 0.08), glass, 0, 1.15, -0.6).rotation.x = -0.4;
     add(B(0.45, 0.9, 0.5), std(0x111111), 0, 0.75, 2.75); // outboard motor
     void hull;
+  } else if (type === 'okada') { // motorbike
+    const red = std(pick([0xc1121f, 0x1d3557, 0x111111, 0x2a9d8f]), { roughness: 0.4, metalness: 0.3 }), blk = std(0x111111, { roughness: 0.9 });
+    const wg = new THREE.CylinderGeometry(0.33, 0.33, 0.12, 14); wg.rotateZ(Math.PI / 2);
+    add(wg, blk, 0, 0.33, -0.75); add(wg, blk, 0, 0.33, 0.75);
+    add(B(0.3, 0.35, 1.0), red, 0, 0.65, 0); add(B(0.32, 0.12, 0.8), blk, 0, 0.88, 0.25);
+    add(B(0.06, 0.6, 0.06), std(0x888888, { metalness: 0.7 }), 0, 0.85, -0.7).rotation.x = -0.3; add(B(0.75, 0.05, 0.05), std(0x888888), 0, 1.15, -0.8);
+    add(B(0.2, 0.15, 0.06), lampM, 0, 0.95, -0.92);
+  } else if (type === 'keke') { // tricycle taxi
+    const yel = std(0xf5c400, { roughness: 0.45 }), blk = std(0x111111, { roughness: 0.9 });
+    const wg = new THREE.CylinderGeometry(0.3, 0.3, 0.18, 14); wg.rotateZ(Math.PI / 2);
+    add(wg, blk, 0, 0.3, -1.1); add(wg, blk, -0.65, 0.3, 0.75); add(wg, blk, 0.65, 0.3, 0.75);
+    add(B(1.4, 0.45, 2.4), yel, 0, 0.7, 0); add(B(1.45, 0.08, 2.5), std(0x008751), 0, 1.95, 0.05);
+    for (const [x, z] of [[-0.68, -0.9], [0.68, -0.9], [-0.68, 1.15], [0.68, 1.15]]) add(B(0.06, 1.1, 0.06), blk, x, 1.4, z);
+    add(B(1.2, 0.6, 0.05), glass, 0, 1.45, -1.12); add(B(1.1, 0.3, 0.5), std(0x264653), 0, 1.0, 0.7);
+    add(B(0.25, 0.12, 0.05), lampM, 0, 0.75, -1.22);
   } else {
     const green = std(0x008751, { roughness: 0.35, metalness: 0.3 }), white = std(0xf2f2f2, { roughness: 0.4 });
     const body = add(new THREE.SphereGeometry(1.35, 18, 14), green, 0, 1.75, 0); body.scale.set(1, 0.95, 1.75);
@@ -890,7 +935,7 @@ function updateVehicles(dt, t) {
   const lv = { engine: [0, 0], boat: [0, 0], rotor: [0, 0] };
   for (const v of VEH.values()) {
     if (!v.seats[0]) continue;
-    const kind = v.type === 'danfo' ? 'engine' : v.type === 'boat' ? 'boat' : 'rotor';
+    const kind = v.type === 'boat' ? 'boat' : v.type === 'chopper' ? 'rotor' : 'engine';
     const d = v.pos.distanceTo(camera.position), level = myVeh === v ? 1 : clamp(1 - d / (kind === 'rotor' ? 260 : 120), 0, 1) * 0.8;
     if (level > lv[kind][0]) lv[kind] = [level, clamp(Math.abs(v.speed) / v.def.maxSpeed, 0, 1)];
   }
@@ -977,7 +1022,7 @@ function scareNPCs(x, z) { for (const n of npcs) if (Math.hypot(n.root.position.
 const mkWeapon = (key) => ({ key, def: WEAPONS[key], mag: WEAPONS[key].mag, reserve: WEAPONS[key].reserve });
 const player = {
   hp: 100, armor: 0, alive: true, kills: 0, pos: new THREE.Vector3(), vy: 0, onGround: false, landed: false,
-  yaw: 0, pitch: 0, slots: [mkWeapon('pistol'), null], cur: 0, reloadT: 0, fireCd: 0, moving: false, ads: false, lowWarned: false,
+  yaw: 0, pitch: 0, slots: [mkWeapon('pistol'), null, null], cur: 0, reloadT: 0, fireCd: 0, moving: false, ads: false, lowWarned: false,
 };
 let arena = null, arenaScore = null; // multiplayer arena modes (tdm / ffa)
 let state = 'menu', mode = null, myId = 0, aliveCount = 0, teamsAlive = 0, myTeam = 0, gameMode = 'solo';
@@ -1078,7 +1123,8 @@ function updateHUD(dt) {
   const w = player.slots[player.cur];
   if (arena) {
     const sc = arenaScore ? arenaScore.sc : {}, tl = arenaScore ? arenaScore.tl : arena.time;
-    if (gameMode === 'tdm') setText('alive', `YOU ${sc[myTeam] || 0} — ${sc[3 - myTeam] || 0} THEM`);
+    if (arenaScore && arenaScore.rounds) setText('alive', `R${arenaScore.n} • ${myTeam === 1 ? 'ATK' : 'DEF'} ${sc[myTeam] || 0} — ${sc[3 - myTeam] || 0}`);
+    else if (gameMode === 'tdm') setText('alive', `YOU ${sc[myTeam] || 0} — ${sc[3 - myTeam] || 0} THEM`);
     else setText('alive', `${player.kills} / ${arena.goal}`);
     setText('kills', String(player.kills)); setText('zoneTxt', `⏱ ${Math.floor(tl / 60)}:${String(tl % 60).padStart(2, '0')}`);
   } else { setText('alive', String(aliveCount)); setText('kills', String(player.kills)); setText('zoneTxt', zoneText()); }
@@ -1094,7 +1140,7 @@ function updateHUD(dt) {
   $('hpFill').style.width = Math.max(0, player.hp) + '%'; $('hpFill').classList.toggle('low', player.hp < 35);
   setText('hpTxt', String(Math.max(0, Math.ceil(player.hp))));
   $('armorFill').style.width = player.armor + '%';
-  $('slot1').classList.toggle('on', player.cur === 0); $('slot2').classList.toggle('on', player.cur === 1);
+  $('slot1').classList.toggle('on', player.cur === 0); $('slot2').classList.toggle('on', player.cur === 1); $('slot3').classList.toggle('on', player.cur === 2); $('slot3').classList.toggle('dim', !player.slots[2]);
   $('alt').classList.toggle('hidden', player.landed && !(myVeh && myVeh.type === 'chopper'));
   if (!player.landed || myVeh) setText('altv', String(Math.round(myVeh ? myVeh.pos.y : player.pos.y)));
   $('zonetint').style.opacity = outsideZone(player.pos) && player.landed && player.alive ? 1 : 0;
@@ -1159,7 +1205,7 @@ const mmStatic = document.createElement('canvas'); mmStatic.width = mmStatic.hei
   for (const l of LOCATIONS) { c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,0.75)'; c.strokeText(l.name.toUpperCase(), X(l.x), X(l.z)); c.fillStyle = '#fff'; c.fillText(l.name.toUpperCase(), X(l.x), X(l.z)); }
 }
 const mm = $('minimap').getContext('2d');
-const VICON = { danfo: '🚐', boat: '🚤', chopper: '🚁' };
+const VICON = { danfo: '🚐', boat: '🚤', chopper: '🚁', okada: '🏍️', keke: '🛺' };
 function drawMinimap(dt) {
   const s = 300 / (HALF * 2), X = (x) => (x + HALF) * s;
   mm.drawImage(mmStatic, 0, 0);
@@ -1223,9 +1269,10 @@ function onMsg(m) {
       player.pos.set(m.spawn.x, 150, m.spawn.z);
       player.yaw = Math.atan2(m.spawn.x, m.spawn.z);
       arena = m.arena || null;
+      if (arena && arena.sites) buildSites(arena.sites);
       if (arena) {
         player.pos.y = m.spawn.y; player.landed = true;
-        player.slots = arena.ladder ? [mkWeapon(arena.prim), null] : [mkWeapon('pistol'), mkWeapon(arena.prim)]; player.cur = arena.ladder ? 0 : 1;
+        player.slots = arena.ladder ? [mkWeapon(arena.prim), null, null] : [mkWeapon('pistol'), mkWeapon(arena.prim), null]; player.cur = arena.ladder ? 0 : 1;
         $('aliveLbl').textContent = gameMode === 'tdm' ? '' : 'KILLS TO WIN'; $('scoreBtn').classList.remove('hidden'); $('teamsPill').classList.add('hidden');
       }
       aliveCount = m.ents.length;
@@ -1347,7 +1394,8 @@ function onMsg(m) {
       if (spectating && spectating.id === m.v) pickSpectate();
       break;
     }
-    case 'dead': if (arena) { // arena: respawn in a few seconds
+    case 'dead': if (arena && m.respawn === 0) { player.alive = false; document.exitPointerLock?.(); sfx('lose'); const el = $('respawnTxt'); el.classList.remove('hidden'); el.textContent = `${m.killer ? m.killer + ' take you out 💀' : 'You don fall 💀'}\nWait for the next round…`; break; }
+    if (arena) { // arena: respawn in a few seconds
       player.alive = false; player.downed = false; document.exitPointerLock?.(); sfx('lose');
       const el = $('respawnTxt'); el.classList.remove('hidden');
       let n = m.respawn || 4; const tickR = () => { if (player.alive || state !== 'playing') return el.classList.add('hidden'); el.textContent = `${m.killer ? m.killer + ' take you out 💀' : 'You don fall 💀'}\nRespawning in ${n}…`; n--; if (n >= 0) setTimeout(tickR, 1000); };
@@ -1380,9 +1428,14 @@ function onMsg(m) {
       if ($('shop') && !$('shop').classList.contains('hidden')) openShop();
       break;
     }
-    case 'gg': player.slots = [mkWeapon(m.w), null]; player.cur = -1; switchTo(0); toast(`🔫 ${WEAPONS[m.w].name} (${m.lvl + 1}/${arena ? arena.goal : 12})`, 'gold', 1.4); break;
+    case 'ping': showPing(m); break;
+    case 'bomb': if (m.ev === 'plant') { toast(`💣 ${m.by} planted the bomb at ${m.site}!`, 'red', 2.5); sfx('zone'); } else { toast(`✂️ ${m.by} defused the bomb!`, 'gold', 2.5); } break;
+    case 'round': if (m.start) { toast(`ROUND ${m.n} — ${myTeam === 1 ? 'ATTACK: plant the bomb at A or B 💣' : 'DEFEND sites A and B 🛡️'}`, 'gold', 3); sfx('zone'); } else { const won = m.w === myTeam; toast(`${won ? 'ROUND WON ✅' : 'ROUND LOST ❌'} — ${m.why}`, won ? 'gold' : 'red', 3.5); sfx(won ? 'win' : 'lose'); } break;
+    case 'pit': toast(`⛓️ KIRIKIRI SHOWDOWN! Beat ${m.foe} 1v1 to drop back in`, 'gold', 4); sfx('zone'); $('respawnTxt').classList.add('hidden'); break;
+    case 'redeploy': player.pos.set(m.x, 150, m.z); player.landed = false; player.vy = 0; player.hp = 100; toast('You win the showdown! Drop back in 🪂', 'gold', 3); sfx('win'); break;
+    case 'gg': player.slots = [mkWeapon(m.w), null, null]; player.cur = -1; switchTo(0); toast(`🔫 ${WEAPONS[m.w].name} (${m.lvl + 1}/${arena ? arena.goal : 12})`, 'gold', 1.4); break;
     case 'refill': for (const w of player.slots) if (w) w.reserve = Math.max(w.reserve, w.def.reserve); break;
-    case 'score': arenaScore = m; if (!$('scoreboard').classList.contains('hidden')) renderScoreboard(); break;
+    case 'score': arenaScore = m; if (m.rounds) updateBomb(m.bomb); if (!$('scoreboard').classList.contains('hidden')) renderScoreboard(); break;
     case 'loot+': for (const [id, type, x, y, z] of m.items) addLoot(id, type, x, y, z); break;
     case 'lootRm': dropLoot(m.id); if (m.by === myId) gotLoot(m.type, m.id); break;
     case 'zmsg': toast(m.text, 'blue', 2.5); sfx('zone'); break;
@@ -1444,7 +1497,10 @@ addEventListener('keydown', (e) => {
   if (e.code === K.reload) startReload();
   if (e.code === 'Digit1') switchTo(0);
   if (e.code === 'Digit2') switchTo(1);
-  if (e.code === K.swap) switchTo(1 - player.cur);
+  if (e.code === K.swap) cycleSlot();
+  if (e.code === 'Digit3' && K.frag !== 'Digit3') switchTo(2);
+  if (e.code === K.ping && !e.repeat) sendPing();
+  if (e.code === K.grab && !e.repeat) plantHold(true);
   if (e.code === K.grab) grabNearby();
   if (e.code === K.vehicle && !e.repeat) enterOrExit();
   if (e.code === K.horn && myVeh && mySeat === 0) sfx('horn');
@@ -1453,6 +1509,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => {
   keys[e.code] = false;
+  if (e.code === K.grab) plantHold(false);
   if (e.code === K.revive) stopRevive();
   if (e.code === K.talk) talk(false);
 });
@@ -1474,7 +1531,8 @@ addEventListener('mousemove', (e) => {
   if (locked) look(e.movementX, e.movementY, 0.0022 * S.sens);
   else if (e.buttons && e.target === renderer.domElement) look(e.movementX, e.movementY, 0.004 * S.sens); // drag-to-aim fallback
 });
-addEventListener('wheel', () => { if (state === 'playing') switchTo(1 - player.cur); });
+addEventListener('wheel', () => { if (state === 'playing') cycleSlot(); });
+addEventListener('mousedown', (e) => { if (e.button === 1 && state === 'playing') { e.preventDefault(); sendPing(); } });
 $('pause').addEventListener('click', () => lockPointer());
 $('power').addEventListener('click', () => usePower());
 QC.slice(0, 6).forEach((q, i) => {
@@ -1506,7 +1564,9 @@ touchEl.addEventListener('touchstart', (e) => {
       else if (act === 'aim') player.ads = !player.ads;
       else if (act === 'jump') input.jump = true;
       else if (act === 'reload') startReload();
-      else if (act === 'swap') switchTo(1 - player.cur);
+      else if (act === 'swap') cycleSlot();
+      else if (act === 'ping') sendPing();
+      else if (act === 'plant') { plantHold(true); tState.holds.set(t.identifier, act); }
       else if (act === 'grab') grabNearby();
       else if (act === 'enter') enterOrExit();
       else if (act === 'horn') sfx('horn');
@@ -1547,13 +1607,14 @@ function touchEnd(e) {
     if (tState.fireIds.delete(t.identifier) && tState.fireIds.size === 0) input.fire = false;
     if (tState.holds.has(t.identifier)) {
       const act = tState.holds.get(t.identifier); tState.holds.delete(t.identifier);
-      if (act === 'revive') stopRevive(); else if (act === 'mic') talk(false); else input[act] = false;
+      if (act === 'revive') stopRevive(); else if (act === 'mic') talk(false); else if (act === 'plant') plantHold(false); else input[act] = false;
     }
   }
 }
 touchEl.addEventListener('touchend', touchEnd); touchEl.addEventListener('touchcancel', touchEnd);
 
 // ================================================================ your actions
+function cycleSlot() { for (let k = 1; k <= 3; k++) { const i = (player.cur + k) % 3; if (player.slots[i]) return switchTo(i); } }
 function switchTo(i) {
   if (i === player.cur || !player.slots[i]) return;
   player.cur = i; player.reloadT = 0; player.fireCd = 0.25; player.ads = false;
@@ -1611,14 +1672,15 @@ let nearWeapon = null, pendingSwap = 0;
 function grabNearby() {
   if (!nearWeapon || !loot.has(nearWeapon.id)) return;
   pendingSwap = nearWeapon.id;
-  net.send({ t: 'p', id: nearWeapon.id, drop: player.slots[1] ? player.slots[1].key : null });
+  const repl = bagSlot(); net.send({ t: 'p', id: nearWeapon.id, drop: player.slots[repl] ? player.slots[repl].key : null });
 }
+const bagSlot = () => (!player.slots[1] ? 1 : !player.slots[2] ? 2 : player.cur > 0 ? player.cur : 1); // where a new gun goes
 function gotLoot(type, id) {
   if (WEAPONS[type]) {
     const own = player.slots.find((s) => s && s.key === type);
     if (own) { own.reserve += own.def.mag; toast(`+${own.def.mag} ammo`, '', 0.9); sfx('pickup'); return; }
-    if (!player.slots[1] || pendingSwap === id) {
-      player.slots[1] = mkWeapon(type); player.cur = -1; switchTo(1);
+    if (!player.slots[1] || !player.slots[2] || pendingSwap === id) {
+      const i = bagSlot(); player.slots[i] = mkWeapon(type); player.cur = -1; switchTo(i);
       toast(`Picked ${WEAPONS[type].name} 🔫`, 'gold', 1.2); sfx('pickup');
     }
     pendingSwap = 0;
@@ -1636,7 +1698,7 @@ function playerPickups() {
     const t = it.type;
     let want = false;
     if (WEAPONS[t]) {
-      if (player.slots.some((s) => s && s.key === t) || !player.slots[1]) want = true;
+      if (player.slots.some((s) => s && s.key === t) || !player.slots[1] || !player.slots[2]) want = true;
       else nearWeapon = it;
     } else if (t === 'ammo' || t === 'cash') want = true;
     else if (THROWABLES[t]) want = (player.nades?.[t] || 0) < 3;
@@ -1820,7 +1882,8 @@ function setMode(m) {
   selMode = m; localStorage.setItem('af_mode', m);
   for (const b of document.querySelectorAll('[data-mode]')) b.classList.toggle('on', b.dataset.mode === m);
   $('partyRow').classList.toggle('hidden', m === 'solo' || m === 'ffa' || m === 'gungame');
-  $('modeNote').textContent = { solo: '25 players, last one standing', duo: 'Teams of 2, last team standing', squad: 'Teams of 4, last squad standing', tdm: '6v6 • respawn • first team to 50 kills or 8 min', ffa: '10 players • respawn • first to 25 kills', gungame: '10 players • every kill = next gun • 12 guns, finish with the knife' }[m] || '';
+  $('modeNote').textContent += m === 'solo' || m === 'duo' || m === 'squad' ? ' • first death = Kirikiri 1v1 comeback ⛓️' : '';
+  $('modeNote').textContent = { solo: '25 players, last one standing', duo: 'Teams of 2, last team standing', squad: 'Teams of 4, last squad standing', tdm: '6v6 • respawn • first team to 50 kills or 8 min', ffa: '10 players • respawn • first to 25 kills', gungame: '10 players • every kill = next gun • 12 guns, finish with the knife', snd: '5v5 • attackers plant the bomb at A or B • no respawn • first to 4 rounds' }[m] || '';
 }
 let selPrim = localStorage.getItem('af_prim') || 'rifle';
 function setPrim(p) { selPrim = p; localStorage.setItem('af_prim', p); for (const b of document.querySelectorAll('[data-prim]')) b.classList.toggle('on', b.dataset.prim === p); }
@@ -1881,6 +1944,9 @@ function showProfile(p) {
   $('pXpTxt').textContent = `${p.xp - p.xpLo} / ${p.xpHi - p.xpLo} XP to level ${p.level + 1}`;
   $('pAvatar').textContent = CLASSES[selCls]?.icon || '⚡';
   if ($('outfitRow')) renderOutfits();
+  if ($('passTrack')) renderPass();
+  const tt = S.title && PASS[S.title - 1]; $('pTitle').textContent = tt && passTier() >= tt.tier ? tt.name : '';
+  const cc = S.card && PASS[S.card - 1]; $('profileCard').dataset.card = cc && passTier() >= cc.tier ? cc.tier : '';
 }
 function showAuth(on) { $('auth').classList.toggle('hidden', !on); if (on) setTimeout(() => $('authUser').focus(), 50); }
 function setRegMode(r) {
@@ -1897,10 +1963,31 @@ $('authForm').addEventListener('submit', async (e) => {
     const j = await api(regMode ? '/api/register' : '/api/login', { username: $('authUser').value.trim(), password: $('authPass').value });
     token = j.token; localStorage.setItem('af_token', token); $('authPass').value = '';
     showProfile(j.profile); showAuth(false); connectMenu();
+    if (j.code) showCode(j.code);
   } catch (err) { $('authErr').textContent = err.message; }
   $('authGo').disabled = false;
 });
 $('authGuest').addEventListener('click', () => showAuth(false));
+function showCode(code) { openAcct(`<h3>🔑 Your recovery code</h3><p class="note">Write it down or screenshot it. It is the ONLY way to reset your password if you forget it. Each code works once.</p><div class="code">${esc(code)}</div><button class="big" data-x="1">I SAVED IT</button>`); }
+function openAcct(html) {
+  let el = $('acct'); if (!el) { el = document.createElement('div'); el.id = 'acct'; el.className = 'overlay'; document.body.appendChild(el); el.addEventListener('click', (e) => { if (e.target === el || e.target.dataset.x) el.classList.add('hidden'); }); }
+  el.innerHTML = `<div class="card acctcard">${html}</div>`; el.classList.remove('hidden'); return el;
+}
+async function acctCall(path, body, auth = true) {
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(auth ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Server error'); return j;
+}
+$('acctBtn').addEventListener('click', () => {
+  const el = openAcct(`<h2>🔐 ACCOUNT</h2><input id="aOld" type="password" placeholder="Current password" autocomplete="current-password"><input id="aNew" type="password" placeholder="New password (6+)" autocomplete="new-password">
+    <div class="row"><button class="ghost" id="aChange">Change password</button><button class="ghost" id="aCode">New recovery code</button></div><p id="aMsg" class="note"></p><button class="ghost" data-x="1">Close</button>`);
+  el.querySelector('#aChange').onclick = async () => { try { const j = await acctCall('/api/password', { old: $('aOld').value, password: $('aNew').value }); token = j.token; localStorage.setItem('af_token', token); $('aMsg').textContent = 'Password changed ✔'; } catch (err) { $('aMsg').textContent = err.message; } };
+  el.querySelector('#aCode').onclick = async () => { try { const j = await acctCall('/api/recovery', { old: $('aOld').value }); showCode(j.code); } catch (err) { $('aMsg').textContent = err.message; } };
+});
+$('forgotBtn').addEventListener('click', () => {
+  const el = openAcct(`<h2>FORGOT PASSWORD</h2><input id="fUser" placeholder="Username" autocapitalize="off"><input id="fCode" placeholder="Recovery code (XXXX-XXXX-XXXX)" autocapitalize="characters"><input id="fPass" type="password" placeholder="New password (6+)" autocomplete="new-password">
+    <button class="big" id="fGo">RESET PASSWORD</button><p id="fMsg" class="note"></p><button class="ghost" data-x="1">Cancel</button>`);
+  el.querySelector('#fGo').onclick = async () => { try { const j = await acctCall('/api/reset', { username: $('fUser').value.trim(), code: $('fCode').value, password: $('fPass').value }, false); token = j.token; localStorage.setItem('af_token', token); showProfile(j.profile); showAuth(false); connectMenu(); showCode(j.code); } catch (err) { $('fMsg').textContent = err.message; } };
+});
 $('loginOpen').addEventListener('click', () => showAuth(true));
 $('logoutBtn').addEventListener('click', () => { localStorage.removeItem('af_token'); token = ''; if (menuWs) { menuWs.onclose = null; menuWs.close(); menuWs = null; } showProfile(null); showAuth(true); });
 function connectMenu() {
@@ -1986,7 +2073,7 @@ $('againBtn').addEventListener('click', () => location.reload());
 
 // ================================================================ settings hooks, touch layout, AUTO FIRE, landscape
 const settingsOpen = () => { const el = $('settings'); return !!el && !el.classList.contains('hidden'); };
-const TOUCH_IDS = ['stick', 'bFire', 'bFire2', 'bAim', 'bJump', 'bReload', 'bSwap', 'bGrab', 'bEnter', 'bRevive', 'bMic', 'bChat', 'bPower', 'bHorn', 'bUp', 'bDown', 'bCrouch', 'bProne', 'bShop', 'bNade'];
+const TOUCH_IDS = ['stick', 'bFire', 'bFire2', 'bAim', 'bJump', 'bReload', 'bSwap', 'bGrab', 'bEnter', 'bRevive', 'bMic', 'bChat', 'bPower', 'bHorn', 'bUp', 'bDown', 'bCrouch', 'bProne', 'bShop', 'bNade', 'bPing', 'bPlant'];
 function applyTouch() {
   touchEl.style.setProperty('--bs', S.btnSize); touchEl.style.setProperty('--bo', S.btnOpacity);
   for (const id of TOUCH_IDS) {
@@ -2054,6 +2141,57 @@ function powerCall(cls) {
   u.pitch = L[1]; u.rate = L[2]; u.volume = S.voice; speechSynthesis.speak(u);
 }
 
+// ================================================================ Search & Destroy: sites, bomb, plant / defuse (hold E or 💣 button)
+let siteMarks = [], bombMesh = null, planting = false, plantT = 0;
+function buildSites(sites) {
+  for (const st of sites) {
+    const g = new THREE.Group();
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(5, 0.12, 6, 40), new THREE.MeshBasicMaterial({ color: 0xff3b3b })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.15; g.add(ring);
+    const tag = nameTag(`💣 SITE ${st.n}`); tag.position.y = 4; tag.material.depthTest = false; tag.renderOrder = 997; g.add(tag);
+    g.position.set(st.x, st.y, st.z); scene.add(g); siteMarks.push(g);
+  }
+}
+function updateBomb(b) {
+  if (b && !bombMesh) { bombMesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.3, 0.4), new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xff0000, emissiveIntensity: 1 })); scene.add(bombMesh); }
+  if (bombMesh) { bombMesh.visible = !!b; if (b) { bombMesh.position.set(b[0], b[1] + 0.15, b[2]); bombMesh.material.emissiveIntensity = Math.sin(performance.now() / 120) > 0 ? 1.5 : 0.2; } }
+}
+function canPlant() {
+  if (!arena || !arena.sites || !player.alive) return false;
+  const b = arenaScore && arenaScore.bomb;
+  if (myTeam === 1) return !b && arena.sites.some((st) => Math.hypot(st.x - player.pos.x, st.z - player.pos.z) < 5);
+  return !!b && Math.hypot(b[0] - player.pos.x, b[2] - player.pos.z) < 3;
+}
+function plantHold(on) { if (!arena || !arena.sites || !net) return; if (on && canPlant()) { planting = true; plantT = 0; net.send({ t: 'plant' }); } else if (!on && planting) { planting = false; net.send({ t: 'plantx' }); } }
+function updatePlant(dt) {
+  if (!arena || !arena.sites) return;
+  const ok = canPlant(); $('bPlant').classList.toggle('hidden', !ok);
+  if (planting && (!ok || player.moving)) plantHold(false);
+  const bar = $('reviveBar');
+  if (planting) { plantT += dt; bar.classList.remove('hidden'); $('reviveTxt').textContent = myTeam === 1 ? 'Planting bomb…' : 'Defusing…'; $('reviveFill').style.width = Math.min(100, plantT / (myTeam === 1 ? 3.5 : 5) * 100) + '%'; }
+  else if (arena.sites) bar.classList.add('hidden');
+  if (ok && !planting && !isTouch) { $('grabHint').textContent = `Hold ${K.grab.replace('Key', '')} to ${myTeam === 1 ? 'plant the bomb 💣' : 'defuse ✂️'}`; $('grabHint').classList.remove('hidden'); }
+}
+
+// ================================================================ team pings 📍
+function sendPing() {
+  if (!net || state !== 'playing' || !player.alive) return;
+  camera.getWorldDirection(_dir); raycaster.set(camera.position, _dir); raycaster.far = 250;
+  const hit = raycaster.intersectObjects(hitTargets, false)[0];
+  const enemy = !!(hit && hit.object.userData.av), p = hit ? hit.point : camera.position.clone().addScaledVector(_dir, 60);
+  net.send({ t: 'ping', x: r2(p.x), y: r2(p.y), z: r2(p.z), k: enemy ? 'enemy' : 'go' });
+}
+const pingGeo = new THREE.ConeGeometry(0.5, 1.4, 4);
+function showPing(m) {
+  teamPings.push({ x: m.x, z: m.z, t: 6 });
+  const mk = new THREE.Group(), col = m.k === 'enemy' ? 0xff4040 : 0x3d9bff;
+  const c = new THREE.Mesh(pingGeo, new THREE.MeshBasicMaterial({ color: col, depthTest: false, transparent: true, opacity: 0.9 })); c.rotation.x = Math.PI; c.renderOrder = 998; mk.add(c);
+  const tag = nameTag(`${m.k === 'enemy' ? '🎯' : '📍'} ${m.n}`); tag.position.y = 1.2; tag.material.depthTest = false; mk.add(tag);
+  mk.position.set(m.x, m.y + 2.2, m.z); scene.add(mk);
+  const t0 = performance.now(); const bob = () => { const k = (performance.now() - t0) / 1000; c.position.y = Math.sin(k * 4) * 0.2; if (k < 6) requestAnimationFrame(bob); else scene.remove(mk); }; bob();
+  beep(m.k === 'enemy' ? 1100 : 760, 0.07, 0.1, 'sine');
+  if (m.id !== myId) toast(`${m.k === 'enemy' ? '🎯' : '📍'} ${m.n} ${m.k === 'enemy' ? 'spotted enemy!' : 'pinged a spot'}`, 'blue', 1.4);
+}
+
 // ================================================================ grenades + molotovs
 function throwNade(k) {
   if (!net || state !== 'playing' || !player.alive || player.downed || myVeh || !player.landed) return;
@@ -2098,6 +2236,16 @@ function openShop() {
   el.classList.remove('hidden');
 }
 
+// battle pass: 30 tiers from account XP (cosmetic rewards: titles, weapon skins, calling cards)
+function passTier() { return me ? PASS.filter((p) => me.xp >= p.xp).length : 0; }
+function renderPass() {
+  const tier = passTier(), nxt = PASS[tier];
+  $('passHead').innerHTML = me ? `<b>TIER ${tier} / ${PASS.length}</b> • ${me.xp} XP${nxt ? ` • next tier at ${nxt.xp} XP` : ' • MAXED 👑'}` : 'Log in and play online to earn XP and unlock tiers.';
+  $('passTrack').innerHTML = PASS.map((p) => { const got = p.tier <= tier, eq = (p.type === 'skin' && S.skin === p.tier) || (p.type === 'title' && S.title === p.tier) || (p.type === 'card' && S.card === p.tier);
+    return `<button class="tierc ${got ? 'got' : ''} ${eq ? 'eq' : ''}" data-tier="${p.tier}"><small>${p.tier}</small><span>${p.type === 'skin' ? `<i style="background:#${p.value.toString(16).padStart(6, '0')}"></i>` : p.type === 'title' ? '🏷️' : '🖼️'}</span><b>${p.name}</b><em>${got ? (eq ? 'EQUIPPED' : 'tap to equip') : '🔒 ' + p.xp + ' XP'}</em></button>`; }).join('');
+}
+$('passTrack').addEventListener('click', (e) => { const b = e.target.closest('[data-tier]'); if (!b) return; const p = PASS[+b.dataset.tier - 1]; if (p.tier > passTier()) { $('tip').textContent = `Earn ${p.xp} XP to unlock ${p.name}`; return; } const k = p.type; S[k] = S[k] === p.tier ? 0 : p.tier; saveSettings(); renderPass(); showProfile(me); });
+renderPass();
 // outfits unlocked by level
 const outfitOk = (i) => !!OUTFITS[i] && OUTFITS[i].lvl <= (me ? me.level : 1);
 function renderOutfits() {
@@ -2140,7 +2288,7 @@ function frame(now) {
 }
 function tick(dt, now, paused = false) {
   const t = now / 1000;
-  autoFire(dt);
+  autoFire(dt); if (state === 'playing') updatePlant(dt);
   if (state === 'playing' || state === 'over') {
     if (mode === 'local' && !paused && localMatch.state === 'playing') {
       localAcc += dt;

@@ -7,12 +7,12 @@ export const PRESETS = {
   high: { res: 1, shadows: 'high', view: 1, bloom: true, ao: false },
   ultra: { res: 1, shadows: 'high', view: 1.3, bloom: true, ao: true },
 };
-export const KEY_ACTIONS = { reload: 'Reload', swap: 'Switch weapon', grab: 'Grab loot', vehicle: 'Enter / exit vehicle', power: 'Use POWER', revive: 'Revive', talk: 'Push to talk', chat: 'Quick chat', horn: 'Horn', mute: 'Mute', crouch: 'Crouch / slide', prone: 'Lie down (prone)', shop: 'Aboki shop', frag: 'Throw grenade', molotov: 'Throw molotov' };
-const DEF_KEYS = { reload: 'KeyR', swap: 'KeyQ', grab: 'KeyE', vehicle: 'KeyF', power: 'KeyX', revive: 'KeyG', talk: 'KeyV', chat: 'KeyT', horn: 'KeyH', mute: 'KeyM', crouch: 'KeyC', prone: 'KeyZ', shop: 'KeyB', frag: 'Digit3', molotov: 'Digit4' };
+export const KEY_ACTIONS = { reload: 'Reload', swap: 'Switch weapon', grab: 'Grab loot', vehicle: 'Enter / exit vehicle', power: 'Use POWER', revive: 'Revive', talk: 'Push to talk', chat: 'Quick chat', horn: 'Horn', mute: 'Mute', crouch: 'Crouch / slide', prone: 'Lie down (prone)', shop: 'Aboki shop', frag: 'Throw grenade', molotov: 'Throw molotov', ping: 'Ping 📍' };
+const DEF_KEYS = { reload: 'KeyR', swap: 'KeyQ', grab: 'KeyE', vehicle: 'KeyF', power: 'KeyX', revive: 'KeyG', talk: 'KeyV', chat: 'KeyT', horn: 'KeyH', mute: 'KeyM', crouch: 'KeyC', prone: 'KeyZ', shop: 'KeyB', frag: 'Digit4', molotov: 'Digit5', ping: 'KeyP' };
 const oldQ = localStorage.getItem('af_quality'); // v0.6 setting
 const startPreset = ['low', 'high', 'ultra'].includes(oldQ) ? oldQ : isTouch ? 'low' : 'high';
 const DEF = {
-  preset: startPreset, ...PRESETS[startPreset], fps: 0, fov: 75, mood: 'random', outfit: 0,
+  preset: startPreset, ...PRESETS[startPreset], fps: 0, fov: 75, mood: 'random', outfit: 0, skin: 0, title: 0, card: 0,
   sens: 1, adsSens: 1, invertY: false, keys: DEF_KEYS,
   tSens: 1, btnSize: 1, btnOpacity: 0.9, layout: {}, autoFire: false,
   music: +(localStorage.getItem('af_music') ?? 0.6), sfx: +(localStorage.getItem('af_sfx') ?? 0.8), voice: 0.9,

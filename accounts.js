@@ -43,6 +43,13 @@ function save(u) {
 
 // ---------------------------------------------------------------- passwords + tokens
 const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
+const checkPw = (u, pw) => crypto.timingSafeEqual(Buffer.from(hashPw(pw, u.salt), 'hex'), Buffer.from(u.hash, 'hex'));
+function newRecovery(u) { // one-time recovery code (only its hash is stored); shown to the player once
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = crypto.randomBytes(12);
+  const code = Array.from(b, (x) => A[x % A.length]).join('');
+  u.rec = hashPw(code, u.salt + 'rec'); save(u);
+  return code.replace(/(.{4})(?=.)/g, '$1-');
+}
 const sign = (s) => crypto.createHmac('sha256', SECRET).update(s).digest('base64url');
 function makeToken(u) {
   const p = Buffer.from(JSON.stringify({ u: u.name.toLowerCase(), e: Date.now() + 30 * 864e5 })).toString('base64url');
@@ -132,6 +139,27 @@ export async function handleApi(req, res) {
     const u = userFromToken(String(req.headers.authorization || '').replace(/^Bearer /, ''));
     return u ? out(200, { profile: profile(u) }) : out(401, { error: 'Please log in again' }), true;
   }
+  const authed = () => userFromToken(String(req.headers.authorization || '').replace(/^Bearer /, ''));
+  if (req.method === 'POST' && (url === '/api/password' || url === '/api/recovery')) {
+    const u = authed(); if (!u) return out(401, { error: 'Please log in again' }), true;
+    if (limited(clientIp(req), 20)) return out(429, { error: 'Too many tries. Wait a few minutes.' }), true;
+    const b = await readBody(req);
+    if (!checkPw(u, String(b.old || ''))) return out(401, { error: 'Current password is wrong' }), true;
+    if (url === '/api/password') {
+      const pw = String(b.password || ''); if (pw.length < 6 || pw.length > 100) return out(400, { error: 'New password must be at least 6 characters' }), true;
+      u.salt = crypto.randomBytes(16).toString('hex'); u.hash = hashPw(pw, u.salt); save(u);
+      return out(200, { ok: true, token: makeToken(u) }), true;
+    }
+    return out(200, { code: newRecovery(u) }), true;
+  }
+  if (req.method === 'POST' && url === '/api/reset') { // forgot password: username + recovery code
+    if (limited(clientIp(req), 8)) return out(429, { error: 'Too many tries. Wait a few minutes.' }), true;
+    const b = await readBody(req), u = findUser(b.username), code = String(b.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!u || !u.rec || hashPw(code, u.salt + 'rec') !== u.rec) return out(401, { error: 'Username or recovery code is wrong' }), true;
+    const pw = String(b.password || ''); if (pw.length < 6 || pw.length > 100) return out(400, { error: 'New password must be at least 6 characters' }), true;
+    u.salt = crypto.randomBytes(16).toString('hex'); u.hash = hashPw(pw, u.salt); const fresh = newRecovery(u);
+    return out(200, { token: makeToken(u), profile: profile(u), code: fresh }), true;
+  }
   if (req.method !== 'POST' || (url !== '/api/register' && url !== '/api/login')) return out(404, { error: 'Not found' }), true;
   if (limited(clientIp(req), url === '/api/register' ? 10 : 30)) return out(429, { error: 'Too many tries. Wait a few minutes.' }), true;
   const b = await readBody(req);
@@ -142,12 +170,12 @@ export async function handleApi(req, res) {
     if (findUser(name)) return out(409, { error: 'That username is taken' }), true;
     const salt = crypto.randomBytes(16).toString('hex');
     const u = { name, salt, hash: hashPw(pw, salt), created: Date.now(), xp: 0, kills: 0, wins: 0, matches: 0, cls: 'ogun', friends: [], reqIn: [] };
-    users.set(name.toLowerCase(), u); save(u);
+    users.set(name.toLowerCase(), u); const code = newRecovery(u);
     console.log(`[accounts] registered ${name}`);
-    return out(200, { token: makeToken(u), profile: profile(u) }), true;
+    return out(200, { token: makeToken(u), profile: profile(u), code }), true;
   }
   const u = findUser(name);
-  const ok = u && crypto.timingSafeEqual(Buffer.from(hashPw(pw, u.salt), 'hex'), Buffer.from(u.hash, 'hex'));
+  const ok = u && checkPw(u, pw);
   if (!ok) return out(401, { error: 'Wrong username or password' }), true;
   return out(200, { token: makeToken(u), profile: profile(u) }), true;
 }

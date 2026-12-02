@@ -3,7 +3,7 @@
 // vehicles, bots and kills. Each human's game sends its own position + shots; the match checks them.
 import {
   WEAPONS, WKEYS, LOOT_PLAN, ZONE_PHASES, BOT_NAMES, MAX_PLAYERS, HALF, clamp, groundHeight, pushOut, lineOfSight, freeSpot,
-  VEHICLES, VKEYS, VEHICLE_SPAWNS, waterLevel, seatPos, CLASSES, CKEYS, ABOKI_SPOTS, SHOP, WORLD, LADDER, THROWABLES, OUTFITS,
+  VEHICLES, VKEYS, VEHICLE_SPAWNS, waterLevel, seatPos, CLASSES, CKEYS, ABOKI_SPOTS, SHOP, WORLD, LADDER, THROWABLES, OUTFITS, YARD, terrainH,
 } from './world.js';
 
 const rnd = (a, b) => a + (b - a) * Math.random();
@@ -12,9 +12,11 @@ const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const dist2d = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const ZONE = { id: 0, name: 'the Zone', isZone: true, kills: 0, team: -1 };
 export const LOBBY_WAIT = 20; // seconds the online lobby waits for more players
-export const MODES = { solo: 1, duo: 2, squad: 4, tdm: 6, ffa: 1, gungame: 1 };
+export const MODES = { solo: 1, duo: 2, squad: 4, tdm: 6, ffa: 1, gungame: 1, snd: 5 };
 // Multiplayer arena modes: compact circle around Freedom Square / Old Town, respawns, loadouts, no loot/zone
-export const ARENAS = { tdm: { teams: 2, goal: 50, time: 480 }, ffa: { teams: 10, goal: 25, time: 480 }, gungame: { teams: 10, goal: LADDER.length, time: 480, ladder: true } };
+export const ARENAS = { tdm: { teams: 2, goal: 50, time: 480 }, ffa: { teams: 10, goal: 25, time: 480 }, gungame: { teams: 10, goal: LADDER.length, time: 480, ladder: true },
+  snd: { teams: 2, goal: 4, time: 1200, rounds: true, roundT: 120 } }; // Search & Destroy: team 1 attacks, first to 4 rounds
+const PLANT_T = 3.5, DEFUSE_T = 5, BOMB_T = 40;
 export const ARENA_R = 84, RESPAWN_T = 4;
 export const PRIMARIES = ['rifle', 'm4', 'lmg', 'smg', 'uzi', 'shotgun', 'dbarrel', 'sniper', 'dmr'];
 const VBOUND = HALF + 140; // vehicles (boats, choppers) may leave the island a bit
@@ -102,6 +104,11 @@ export class Match {
         this.placeArena(m, true);
         if (m.human) m.spawn = { x: m.pos.x, y: m.pos.y, z: m.pos.z };
       }
+      if (A.rounds) { // two bomb sites + round state
+        this.sites = [{ n: 'A', ...freeSpot(3, 80, -32, 28, 10) }, { n: 'B', ...freeSpot(3, 80, 34, -26, 10) }];
+        for (const st of this.sites) st.y = groundHeight(st.x, st.z, 80);
+        this.round = 1; this.roundTime = 0; this.bomb = null; this.nextRound = 0; this.score = { 1: 0, 2: 0 };
+      }
       Object.assign(this.zone, { cx: 0, cz: 0, r: ARENA_R, sx: 0, sz: 0, sr: ARENA_R, nx: 0, nz: 0, nr: ARENA_R, phase: 99, mode: 'wait', dps: 0 });
     } else teams.forEach((t, i) => {
       const s = freeSpot(2);
@@ -136,7 +143,7 @@ export class Match {
     const vehicles = [...this.vehicles.values()].map((v) => [v.id, VKEYS.indexOf(v.type), r2(v.x), r2(v.y), r2(v.z), r2(v.yaw)]);
     for (const h of this.humans) {
       if (!A) h.pos = { x: h.spawn.x, y: 150, z: h.spawn.z };
-      this.send(h.id, { t: 'start', you: h.id, team: h.team, mode: this.mode, spawn: h.spawn, ents, loot, vehicles, arena: A ? { goal: A.goal, time: A.time, r: ARENA_R, prim: h.prim, ladder: !!A.ladder } : null });
+      this.send(h.id, { t: 'start', you: h.id, team: h.team, mode: this.mode, spawn: h.spawn, ents, loot, vehicles, arena: A ? { goal: A.goal, time: A.time, r: ARENA_R, prim: h.prim, ladder: !!A.ladder, sites: this.sites || null } : null });
     }
   }
 
@@ -144,7 +151,7 @@ export class Match {
   placeArena(e, first = false) {
     let best = null, bestScore = -1;
     for (let i = 0; i < 10; i++) {
-      const c = first && this.mode === 'tdm' ? freeSpot(1.5, 30, e.team === 1 ? -58 : 58, 0, 16) : freeSpot(1.5, 30, 0, 0, ARENA_R - 8);
+      const c = first && (this.mode === 'tdm' || this.mode === 'snd') ? freeSpot(1.5, 30, e.team === 1 ? -58 : 58, 0, 16) : freeSpot(1.5, 30, 0, 0, ARENA_R - 8);
       let dmin = 999;
       for (const o of this.ents.values()) if (o !== e && o.alive && o.team !== e.team && !first) dmin = Math.min(dmin, dist2d(o.pos, c));
       if (dmin > bestScore) { bestScore = dmin; best = c; }
@@ -154,13 +161,56 @@ export class Match {
     e.landed = true; e.vy = 0;
   }
   clampArena(p) { const d = Math.hypot(p.x, p.z); if (d > ARENA_R) { p.x *= ARENA_R / d; p.z *= ARENA_R / d; } }
-  respawn(e) {
+  respawn(e, first = false) {
     Object.assign(e, { alive: true, hp: 100, armor: e.cls === 'ogun' ? 25 : 0, downed: false, bleed: 0, target: null, wander: null, ironT: 0, invisT: 0, confT: 0, speedT: 0, respawnT: 0 });
     if (!e.human) e.weapon = { key: e.prim, mag: WEAPONS[e.prim].mag };
-    this.placeArena(e);
+    this.placeArena(e, first);
     this.send(null, { t: 'respawn', id: e.id, x: r2(e.pos.x), y: r2(e.pos.y), z: r2(e.pos.z) });
   }
+  // ------------------------------------------------------------ Search & Destroy
+  updateSnd(dt) {
+    if (this.nextRound) { if (this.time >= this.nextRound) this.startRound(); return; }
+    this.roundTime += dt;
+    if (this.bomb) {
+      this.bomb.t -= dt;
+      if (this.bomb.t <= 0) { this.send(null, { t: 'fx', k: 'boom', id: 0, x: r2(this.bomb.x), y: r2(this.bomb.y), z: r2(this.bomb.z) }); for (const v of this.ents.values()) if (v.alive && Math.hypot(v.pos.x - this.bomb.x, v.pos.z - this.bomb.z) < 12) this.damage(v, 300, ZONE); return this.roundOver(1, 'Bomb exploded 💥'); }
+    } else if (this.roundTime > this.arena.roundT) return this.roundOver(2, 'Time up — defenders hold');
+    for (const e of this.ents.values()) {
+      if (!e.alive || e.downed) { e.prog = 0; continue; }
+      if (!e.human) e.act = !!e.wantAct;
+      if (!e.act) { e.prog = 0; continue; }
+      if (e.team === 1 && !this.bomb) {
+        const st = this.sites.find((q) => Math.hypot(q.x - e.pos.x, q.z - e.pos.z) < 5);
+        if (!st) { e.prog = 0; continue; }
+        e.prog = (e.prog || 0) + dt / PLANT_T;
+        if (e.prog >= 1) { e.prog = 0; e.act = false; this.bomb = { x: e.pos.x, y: e.pos.y, z: e.pos.z, t: BOMB_T, site: st.n }; this.send(null, { t: 'bomb', ev: 'plant', by: e.name, site: st.n, x: r2(e.pos.x), y: r2(e.pos.y), z: r2(e.pos.z) }); }
+      } else if (e.team === 2 && this.bomb && Math.hypot(this.bomb.x - e.pos.x, this.bomb.z - e.pos.z) < 3) {
+        e.prog = (e.prog || 0) + dt / DEFUSE_T;
+        if (e.prog >= 1) { e.prog = 0; this.send(null, { t: 'bomb', ev: 'defuse', by: e.name }); return this.roundOver(2, `${e.name} defused the bomb ✂️`); }
+      } else e.prog = 0;
+    }
+  }
+  sndGoal(b) { // where Search & Destroy bots want to be
+    b.wantAct = false;
+    const near = (p, r) => Math.hypot(p.x - b.pos.x, p.z - b.pos.z) < r;
+    if (b.team === 1) { if (this.bomb) return { x: this.bomb.x + (b.id % 3) * 3 - 3, z: this.bomb.z + 4 }; const st = this.sites[b.id % 2]; if (near(st, 3)) { b.wantAct = true; return null; } return st; }
+    if (this.bomb) { if (near(this.bomb, 2)) { b.wantAct = true; return null; } return this.bomb; }
+    const st = this.sites[b.id % 2]; return near(st, 10) ? null : st;
+  }
+  roundOver(w, why) {
+    if (this.nextRound || this.state !== 'playing') return;
+    this.score[w]++; this.bomb = null;
+    this.send(null, { t: 'round', w, why, sc: this.score, n: this.round });
+    if (this.score[w] >= this.arena.goal) return this.endArena();
+    this.nextRound = this.time + 5;
+  }
+  startRound() {
+    this.nextRound = 0; this.round++; this.roundTime = 0; this.bomb = null;
+    for (const e of this.ents.values()) { e.act = false; e.prog = 0; this.respawn(e, true); }
+    this.send(null, { t: 'round', start: true, n: this.round, sc: this.score });
+  }
   scoreboard() {
+    if (this.arena.rounds) return { t: 'score', sc: this.score, rounds: true, n: this.round, tl: Math.max(0, Math.ceil(this.bomb ? this.bomb.t : this.arena.roundT - this.roundTime)), bomb: this.bomb ? [r2(this.bomb.x), r2(this.bomb.y), r2(this.bomb.z)] : null, goal: this.arena.goal, rows: [...this.ents.values()].map((e) => [e.id, e.kills, e.deaths || 0]) };
     return { t: 'score', sc: this.score, tl: Math.max(0, Math.ceil(this.arena.time - this.time)), goal: this.arena.goal, rows: [...this.ents.values()].map((e) => [e.id, e.kills, e.deaths || 0]) };
   }
   endArena() {
@@ -185,7 +235,15 @@ export class Match {
     if (this.state !== 'playing' || !e.alive) return;
     if (m.t === 'rv') { const t = this.ents.get(m.id); e.reviving = t && t.team === e.team && t !== e ? t.id : 0; return; }
     if (m.t === 'rvx') { e.reviving = 0; return; }
+    if (m.t === 'plant') { e.act = true; return; }
+    if (m.t === 'plantx') { e.act = false; e.prog = 0; return; }
     if (m.t === 'qc') { this.quickChat(e, m.i); return; }
+    if (m.t === 'ping') { // 📍 mark a spot for your team
+      if (this.time - (e.pingT || -9) < 0.8) return; e.pingT = this.time;
+      const msg = { t: 'ping', id: e.id, n: e.name, x: r2(num(m.x)), y: r2(num(m.y)), z: r2(num(m.z)), k: m.k === 'enemy' ? 'enemy' : 'go' };
+      for (const x of [e, ...this.mates(e)]) if (x.human) this.send(x.id, msg);
+      return;
+    }
     if (m.t === 'ab') { this.useAbility(e, m); return; }
     if (m.t === 's') { // my position
       e.yaw = num(m.yaw); e.pitch = num(m.pitch); e.ads = !!m.ads;
@@ -429,10 +487,19 @@ export class Match {
     if (bot && e.human) this.send(e.id, { t: 'qc', from: bot.id, fn: bot.name, i: 6 + Math.floor(Math.random() * 3), x: r2(bot.pos.x), z: r2(bot.pos.z) });
   }
   kill(v, a, wname) {
+    if (!this.arena && v.human && !v.pitUsed && !v.inPit && this.time < 600 && this.aliveCount > 5 && this.toPit(v, a, wname)) return;
+    if (v.inPit) { v.inPit = false; if (a.inPit) this.pitWin(a); }
     v.alive = false; v.hp = 0; v.downed = false; v.reviving = 0; a.kills++;
     const vp = { ...v.pos };
     this.leaveVehicle(v);
     this.send(null, { t: 'kill', a: a.id, an: a.name, v: v.id, vn: v.name, w: a.isZone ? 'zone' : wname });
+    if (this.arena && this.arena.rounds) { // Search & Destroy: no respawn until the next round
+      v.deaths = (v.deaths || 0) + 1; v.act = false; v.prog = 0;
+      if (v.human) this.send(v.id, { t: 'dead', killer: a.isZone || a === v ? '' : a.name, w: wname, respawn: 0 });
+      if (!this.nextRound) { const alive = (t) => [...this.ents.values()].some((x) => x.team === t && x.alive);
+        if (!alive(2)) this.roundOver(1, 'Defenders eliminated'); else if (!alive(1) && !this.bomb) this.roundOver(2, 'Attackers eliminated'); }
+      return;
+    }
     if (this.arena) { // respawn, score, ammo refill for the killer
       v.deaths = (v.deaths || 0) + 1; v.respawnT = RESPAWN_T;
       if (!a.isZone && a !== v) {
@@ -458,6 +525,24 @@ export class Match {
     }
     if (!teamAlive) for (const m of this.mates(v)) if (m.alive && m.downed) this.kill(m, m.downedBy || ZONE, m.downedW || 'zone'); // squad wiped
     this.checkEnd();
+  }
+  toPit(v, a, wname) {
+    const foe = [...this.ents.values()].find((b) => !b.human && !b.alive && !b.inPit);
+    if (!foe) return false;
+    const y = terrainH(YARD.x, YARD.z);
+    this.leaveVehicle(v, true);
+    this.send(null, { t: 'kill', a: a.id, an: a.name, v: v.id, vn: v.name, w: (a.isZone ? 'zone' : wname) + ' → Kirikiri' }); a.kills++;
+    const put = (e, side) => { Object.assign(e, { alive: true, hp: 100, armor: 0, downed: false, bleed: 0, inPit: true, pitT: 0, landed: true, vid: 0, confT: 0, invisT: 0, vy: 0 }); e.pos = { x: YARD.x + side * 9, y, z: YARD.z }; e.owned.add('deagle'); };
+    put(v, -1); v.pitUsed = true; v.w = 'deagle';
+    put(foe, 1); foe.weapon = { key: 'deagle', mag: 7 }; foe.target = v; foe.reaction = 1; foe.aggro = true; foe.drop = null;
+    for (const e of [v, foe]) this.send(null, { t: 'respawn', id: e.id, x: r2(e.pos.x), y: r2(e.pos.y), z: r2(e.pos.z) });
+    this.send(v.id, { t: 'pit', foe: foe.name });
+    return true;
+  }
+  pitWin(e) { // winner of the 1v1 drops back onto the island
+    e.inPit = false; const s = freeSpot(2);
+    e.pos = { x: s.x, y: 150, z: s.z }; e.landed = false; e.hp = 100;
+    if (e.human) this.send(e.id, { t: 'redeploy', x: r2(s.x), z: r2(s.z) }); else e.drop = s;
   }
   checkEnd() {
     if (this.state !== 'playing') return;
@@ -520,7 +605,8 @@ export class Match {
     }
     if (this.state === 'over') { this.overT += dt; return; }
     this.time += dt;
-    if (this.arena) {
+    if (this.arena && this.arena.rounds) { this.updateSnd(dt); if ((this.scoreT -= dt) <= 0) { this.scoreT = 0.5; this.send(null, this.scoreboard()); } if (this.state !== 'playing') return; }
+    else if (this.arena) {
       for (const e of this.ents.values()) if (!e.alive && e.respawnT > 0 && (e.respawnT -= dt) <= 0) this.respawn(e);
       if ((this.scoreT -= dt) <= 0) { this.scoreT = 1; this.send(null, this.scoreboard()); }
       if (this.time >= this.arena.time) { this.endArena(); return; }
@@ -543,7 +629,8 @@ export class Match {
       if (t.reviveP >= 1) this.revive(t, e);
     }
     this.updatePowers(dt); this.updateThrows(dt);
-    if (this.zone.dps > 0) for (const e of this.ents.values()) if (e.alive && e.landed && this.outside(e.pos)) this.damage(e, this.zone.dps * dt, ZONE);
+    for (const e of this.ents.values()) if (e.inPit && (e.pitT += dt) > 50) { if (e.human) this.pitWin(e); else { e.inPit = false; e.alive = false; } } // pit time limit
+    if (this.zone.dps > 0) for (const e of this.ents.values()) if (e.alive && e.landed && !e.inPit && this.outside(e.pos)) this.damage(e, this.zone.dps * dt, ZONE);
     if (this.newLoot.length) {
       this.send(null, { t: 'loot+', items: this.newLoot.map((l) => [l.id, l.type, r2(l.x), r2(l.y), r2(l.z)]) });
       this.newLoot = [];
@@ -640,6 +727,7 @@ export class Match {
         }
         goal = b.wander;
       }
+      if (this.arena && this.arena.rounds) { const sg = this.sndGoal(b); goal = sg || { x: b.pos.x, z: b.pos.z }; }
       const dx = goal.x - b.pos.x, dz = goal.z - b.pos.z, d = Math.hypot(dx, dz);
       if (d > 0.5) { mx = dx / d; mz = dz / d; b.yaw = Math.atan2(-mx, -mz); }
     }
