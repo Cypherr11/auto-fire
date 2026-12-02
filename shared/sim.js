@@ -257,6 +257,10 @@ export class Match {
     else if (m.t === 'p') this.onPickup(e, m);
     else if (m.t === 'buy') this.onBuy(e, m);
     else if (m.t === 'throw') this.onThrow(e, m);
+    else if (m.t === 'heal') { // use a carried Agbo: +40 HP after 1.5 s
+      if ((e.meds || 0) <= 0 || e.hp >= 100 || e.downed || e.healAt) return;
+      e.meds--; e.healAt = this.time + 1.5;
+    }
     else if (m.t === 'enter') this.enterVehicle(e, m.v);
     else if (m.t === 'exit') this.leaveVehicle(e, true);
     else if (m.t === 'vs') this.onVehicleState(e, m);
@@ -304,7 +308,7 @@ export class Match {
       e.owned.add(t);
     } else if (THROWABLES[t]) { e.nades ||= { frag: 0, molotov: 0 }; if (e.nades[t] >= 3) return; e.nades[t]++; }
     else if (t === 'cash') { const n = 50 * (1 + Math.floor(Math.random() * 4)); e.cash = (e.cash || 0) + n; if (e.human) this.send(e.id, { t: 'cash', n: e.cash, got: n }); }
-    else if (t === 'medkit') { if (e.hp >= 100) return; e.hp = Math.min(100, e.hp + 40); }
+    else if (t === 'medkit') { if ((e.meds || 0) >= 5) return; e.meds = (e.meds || 0) + 1; } // carried; press heal to use
     else if (t === 'armor') { if (e.armor >= 100) return; e.armor = Math.min(100, e.armor + 50); }
     this.removeLoot(it, e.id);
   }
@@ -343,7 +347,7 @@ export class Match {
     if (!ABOKI_SPOTS.some((a) => Math.hypot(a.x - e.pos.x, a.z - e.pos.z) < 5)) return;
     if ((e.cash || 0) < item.price) return this.send(e.id, { t: 'bought', ok: false, cash: e.cash || 0 });
     e.cash -= item.price;
-    if (m.item === 'medkit') e.hp = Math.min(100, e.hp + 40);
+    if (m.item === 'medkit') e.meds = Math.min(5, (e.meds || 0) + 1);
     else if (m.item === 'armor') e.armor = Math.min(100, e.armor + 50);
     else if (WEAPONS[m.item]) e.owned.add(m.item);
     else if (THROWABLES[m.item]) { e.nades ||= { frag: 0, molotov: 0 }; e.nades[m.item] = Math.min(3, e.nades[m.item] + 1); }
@@ -409,6 +413,7 @@ export class Match {
   // ------------------------------------------------------------ damage
   damage(v, dmg, a, head = false, wname = '') {
     if (!v.alive || this.state !== 'playing') return;
+    if (dmg > 0) v.hurtAt = this.time;
     if (!a.isZone && a !== v && a.team === v.team) return; // no friendly fire
     if (v.downed) { // knocked down: damage drains the bleed-out bar
       v.bleed -= dmg;
@@ -629,6 +634,11 @@ export class Match {
       if (t.reviveP >= 1) this.revive(t, e);
     }
     this.updatePowers(dt); this.updateThrows(dt);
+    for (const e of this.ents.values()) { // healing: medkits in progress + health (not armour) regenerates 5 s after the last hit
+      if (!e.alive || e.downed) { e.healAt = 0; continue; }
+      if (e.healAt && this.time >= e.healAt) { e.healAt = 0; e.hp = Math.min(100, e.hp + 40); if (e.human) this.send(e.id, { t: 'healed', meds: e.meds || 0 }); }
+      if (e.hp < 100 && this.time - (e.hurtAt ?? -99) > 5) e.hp = Math.min(100, e.hp + 12 * dt);
+    }
     for (const e of this.ents.values()) if (e.inPit && (e.pitT += dt) > 50) { if (e.human) this.pitWin(e); else { e.inPit = false; e.alive = false; } } // pit time limit
     if (this.zone.dps > 0) for (const e of this.ents.values()) if (e.alive && e.landed && !e.inPit && this.outside(e.pos)) this.damage(e, this.zone.dps * dt, ZONE);
     if (this.newLoot.length) {

@@ -328,3 +328,6 @@ body.touch #hudBtns { top: calc(140px + env(safe-area-inset-top)); right: auto; 
 .profile[data-card="5"] { background: linear-gradient(135deg, #ff7e3a55, #3a0b4b88); } .profile[data-card="10"] { background: linear-gradient(135deg, #1f8fbf55, #0b1a2b88); }
 .profile[data-card="15"] { background: linear-gradient(135deg, #8f5bd655, #ffd34d33); } .profile[data-card="20"] { background: linear-gradient(135deg, #f4d58d55, #1f8fbf55); } .profile[data-card="25"] { background: linear-gradient(135deg, #c9a77c88, #6b4f2a88); }
 #bPlant { left: 50%; bottom: 120px; transform: translateX(-50%) scale(var(--bs, 1)); background: rgba(255,59,59,.5); }
+
+#bHeal { left: calc(190px + env(safe-area-inset-left)); bottom: 200px; font-size: 22px; background: rgba(46,204,113,.45); }
+#bHeal.dim { opacity: .35; }

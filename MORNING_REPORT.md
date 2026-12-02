@@ -188,3 +188,8 @@ None of tonight's pushes went live. https://autofire-naija.onrender.com still se
 - **Aim pose:** standing or walking characters raise the gun with both arms. Bones are aimed in world space, so it works on both skeletons. Running keeps the run animation.
 - **Second operator without a helmet:** `web/models/human2.glb`, half of the realistic characters on Medium+ graphics. It uses the soldier's animations with the hip track removed, because her hip bone is oriented differently. Her pose is a bit stiff.
 - **Downloaded:** `Michelle.glb` from https://raw.githubusercontent.com/mrdoob/three.js/r170/examples/models/gltf/Michelle.glb (3,276,888 bytes). It's from the official three.js repo; the character is from Mixamo, which allows use in games but not redistribution as a standalone asset. New downloads total 5.4 MB.
+
+## v1.0.1 — healing
+- **Armour** is the pink Ankara vest on the floor (+50, auto-picked up while armour < 100). It's also sold at the Aboki.
+- **Medkits (Agbo) are now carried** (up to 5, ➕ count on the HUD). Press **H** or tap **➕** to drink one: +40 HP after 1.5 s. While you're driving, H is still the horn.
+- **Health regenerates** at 12 HP/s once you've gone 5 s without taking damage. This applies to the health bar only, not armour.

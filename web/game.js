@@ -1132,7 +1132,9 @@ function updateHUD(dt) {
   $('zoneTxt').classList.toggle('warn', zone.mode === 'shrink' || outsideZone(player.pos));
   setText('wName', w.def.name + (player.reloadT > 0 ? ' — reloading…' : ''));
   setText('cashTxt', '₦' + (player.cash || 0));
-  setText('nadeTxt', `💣${player.nades?.frag || 0} 🔥${player.nades?.molotov || 0}`);
+  setText('nadeTxt', `💣${player.nades?.frag || 0} 🔥${player.nades?.molotov || 0} ➕${player.meds || 0}`);
+  $('bHeal').classList.toggle('dim', !(player.meds > 0) || player.hp >= 100);
+  if (healT > 0) { healT -= dt; $('reviveBar').classList.remove('hidden'); $('reviveTxt').textContent = 'Drinking Agbo… 🌿'; $('reviveFill').style.width = Math.min(100, (1 - healT / 1.5) * 100) + '%'; if (healT <= 0) $('reviveBar').classList.add('hidden'); }
   nearAboki = !arena && player.alive && !myVeh ? ABOKI_SPOTS.find((a) => Math.hypot(a.x - player.pos.x, a.z - player.pos.z) < 4) : null;
   $('bShop').classList.toggle('hidden', !nearAboki);
   if (nearAboki && !isTouch) setText('grabHint', `Press ${K.shop.replace('Key', '')} — buy from Aboki 🛒`), $('grabHint').classList.remove('hidden');
@@ -1277,7 +1279,7 @@ function onMsg(m) {
       }
       aliveCount = m.ents.length;
       beginPlay(m.ents.filter((e) => e[2]).length);
-      player.nades = { frag: arena ? 1 : 0, molotov: arena ? 1 : 0 };
+      player.nades = { frag: arena ? 1 : 0, molotov: arena ? 1 : 0 }; player.meds = 0;
       if (arena) { buildVM(player.slots[player.cur].def); stopMusic(3); toast(gameMode === 'tdm' ? `TEAM DEATHMATCH — first team to ${arena.goal} kills! 🔫` : arena.ladder ? `GUN GAME — every kill = new gun. Finish with the knife! 🔪` : `FREE-FOR-ALL — first to ${arena.goal} kills! 🔥`, 'gold', 3); }
       if (mode === 'online' && gameMode !== 'solo') { // squad voice chat with the human teammates
         const ids = m.ents.filter((e) => e[3] === myTeam && e[2] && e[0] !== myId).map((e) => e[0]);
@@ -1429,6 +1431,7 @@ function onMsg(m) {
       break;
     }
     case 'ping': showPing(m); break;
+    case 'healed': player.meds = m.meds; toast('Agbo don work! +40 🌿', 'gold', 1); break;
     case 'bomb': if (m.ev === 'plant') { toast(`💣 ${m.by} planted the bomb at ${m.site}!`, 'red', 2.5); sfx('zone'); } else { toast(`✂️ ${m.by} defused the bomb!`, 'gold', 2.5); } break;
     case 'round': if (m.start) { toast(`ROUND ${m.n} — ${myTeam === 1 ? 'ATTACK: plant the bomb at A or B 💣' : 'DEFEND sites A and B 🛡️'}`, 'gold', 3); sfx('zone'); } else { const won = m.w === myTeam; toast(`${won ? 'ROUND WON ✅' : 'ROUND LOST ❌'} — ${m.why}`, won ? 'gold' : 'red', 3.5); sfx(won ? 'win' : 'lose'); } break;
     case 'pit': toast(`⛓️ KIRIKIRI SHOWDOWN! Beat ${m.foe} 1v1 to drop back in`, 'gold', 4); sfx('zone'); $('respawnTxt').classList.add('hidden'); break;
@@ -1504,6 +1507,7 @@ addEventListener('keydown', (e) => {
   if (e.code === K.grab) grabNearby();
   if (e.code === K.vehicle && !e.repeat) enterOrExit();
   if (e.code === K.horn && myVeh && mySeat === 0) sfx('horn');
+  else if (e.code === K.heal && !e.repeat) useMed();
   if (e.code === K.mute) { $('muteBtn').textContent = toggleMute() ? '🔇' : '🔊'; }
   if (e.code === 'Space') input.jump = true;
 });
@@ -1570,6 +1574,7 @@ touchEl.addEventListener('touchstart', (e) => {
       else if (act === 'grab') grabNearby();
       else if (act === 'enter') enterOrExit();
       else if (act === 'horn') sfx('horn');
+      else if (act === 'heal') useMed();
       else if (act === 'up' || act === 'down') { input[act] = true; tState.holds.set(t.identifier, act); }
       else if (act === 'revive') { startRevive(); tState.holds.set(t.identifier, act); }
       else if (act === 'mic') { talk(true); tState.holds.set(t.identifier, act); }
@@ -1686,7 +1691,7 @@ function gotLoot(type, id) {
     pendingSwap = 0;
   } else if (type === 'ammo') { for (const s of player.slots) if (s) s.reserve += s.def.mag * 2; toast('Ammo +', '', 0.9); sfx('pickup'); }
   else if (THROWABLES[type]) { player.nades ||= { frag: 0, molotov: 0 }; player.nades[type] = Math.min(3, player.nades[type] + 1); toast(`${THROWABLES[type].icon} ${THROWABLES[type].name} +1`, '', 1); sfx('pickup'); }
-  else if (type === 'medkit') { toast('Agbo don work! +40 🌿', '', 1); sfx('heal'); }
+  else if (type === 'medkit') { player.meds = Math.min(5, (player.meds || 0) + 1); toast(`Agbo +1 🌿 (${isTouch ? 'tap ➕' : 'press ' + K.heal.replace('Key', '')} to heal)`, '', 1.4); sfx('pickup'); }
   else if (type === 'armor') { toast('Ankara vest on! 🛡️', '', 1); sfx('armor'); }
 }
 function playerPickups() {
@@ -1702,7 +1707,7 @@ function playerPickups() {
       else nearWeapon = it;
     } else if (t === 'ammo' || t === 'cash') want = true;
     else if (THROWABLES[t]) want = (player.nades?.[t] || 0) < 3;
-    else if (t === 'medkit') want = player.hp < 100;
+    else if (t === 'medkit') want = (player.meds || 0) < 5;
     else if (t === 'armor') want = player.armor < 100;
     if (want) { it.pending = now; net.send({ t: 'p', id: it.id }); }
   }
@@ -2073,7 +2078,7 @@ $('againBtn').addEventListener('click', () => location.reload());
 
 // ================================================================ settings hooks, touch layout, AUTO FIRE, landscape
 const settingsOpen = () => { const el = $('settings'); return !!el && !el.classList.contains('hidden'); };
-const TOUCH_IDS = ['stick', 'bFire', 'bFire2', 'bAim', 'bJump', 'bReload', 'bSwap', 'bGrab', 'bEnter', 'bRevive', 'bMic', 'bChat', 'bPower', 'bHorn', 'bUp', 'bDown', 'bCrouch', 'bProne', 'bShop', 'bNade', 'bPing', 'bPlant'];
+const TOUCH_IDS = ['stick', 'bFire', 'bFire2', 'bAim', 'bJump', 'bReload', 'bSwap', 'bGrab', 'bEnter', 'bRevive', 'bMic', 'bChat', 'bPower', 'bHorn', 'bUp', 'bDown', 'bCrouch', 'bProne', 'bShop', 'bNade', 'bPing', 'bPlant', 'bHeal'];
 function applyTouch() {
   touchEl.style.setProperty('--bs', S.btnSize); touchEl.style.setProperty('--bo', S.btnOpacity);
   for (const id of TOUCH_IDS) {
@@ -2170,6 +2175,15 @@ function updatePlant(dt) {
   if (planting) { plantT += dt; bar.classList.remove('hidden'); $('reviveTxt').textContent = myTeam === 1 ? 'Planting bomb…' : 'Defusing…'; $('reviveFill').style.width = Math.min(100, plantT / (myTeam === 1 ? 3.5 : 5) * 100) + '%'; }
   else if (arena.sites) bar.classList.add('hidden');
   if (ok && !planting && !isTouch) { $('grabHint').textContent = `Hold ${K.grab.replace('Key', '')} to ${myTeam === 1 ? 'plant the bomb 💣' : 'defuse ✂️'}`; $('grabHint').classList.remove('hidden'); }
+}
+
+// ================================================================ heal with a carried Agbo (H / ➕)
+let healT = 0;
+function useMed() {
+  if (!net || state !== 'playing' || !player.alive || player.downed || healT > 0) return;
+  if (!(player.meds > 0)) { toast('No Agbo — find 🌿 or buy from Aboki', 'red', 1.2); sfx('empty'); return; }
+  if (player.hp >= 100) { toast('Your health full already 💪', '', 1); return; }
+  player.meds--; healT = 1.5; net.send({ t: 'heal' }); sfx('heal');
 }
 
 // ================================================================ team pings 📍
