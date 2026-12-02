@@ -49,7 +49,14 @@ export const CLASSES = {
   agbero:   { name: 'Agbero', icon: '🏃🏾', power: 'Owo Da!', cd: 25, desc: 'Double speed for 5s and heal 20. Nobody fit catch you.' },
 };
 export const CKEYS = Object.keys(CLASSES);
-export const LOOT_PLAN = { rifle: 12, m4: 10, lmg: 4, smg: 12, uzi: 10, deagle: 6, shotgun: 10, dbarrel: 6, sniper: 4, dmr: 5, rpg: 3, bottle: 8, knife: 6, dagger: 4, plank: 8, cutlass: 5, ammo: 45, medkit: 28, armor: 16, cash: 60 };
+export const LADDER = ['uzi', 'smg', 'dbarrel', 'shotgun', 'm4', 'rifle', 'lmg', 'dmr', 'sniper', 'deagle', 'pistol', 'knife']; // Gun Game order
+export const THROWABLES = { frag: { name: 'Frag grenade', icon: '💣', fuse: 1.6, dmg: 100, r: 6.5 }, molotov: { name: 'Molotov (Ogogoro bottle)', icon: '🔥', fuse: 0.9, dps: 20, r: 3.8, burn: 5 } };
+// outfits unlocked by account level (uniform colour)
+export const OUTFITS = [
+  { name: 'Standard', lvl: 1, tint: 0xffffff }, { name: 'Ankara Green', lvl: 2, tint: 0x9fe0a0 }, { name: 'Lagos Night', lvl: 3, tint: 0x4a4a4a },
+  { name: 'Agbada Gold', lvl: 5, tint: 0xffd27a }, { name: 'Eko Camo', lvl: 7, tint: 0x8a9a6a }, { name: 'Owambe Purple', lvl: 10, tint: 0xc9a0ff }, { name: 'Oga at the Top', lvl: 15, tint: 0xff8a8a },
+];
+export const LOOT_PLAN = { rifle: 12, m4: 10, lmg: 4, smg: 12, uzi: 10, deagle: 6, shotgun: 10, dbarrel: 6, sniper: 4, dmr: 5, rpg: 3, bottle: 8, knife: 6, dagger: 4, plank: 8, cutlass: 5, ammo: 45, medkit: 28, armor: 16, cash: 60, frag: 16, molotov: 12 };
 export const ZONE_PHASES = [
   { wait: 50, shrink: 35, r: 140, dps: 1.5 },
   { wait: 35, shrink: 30, r: 85, dps: 3 },
@@ -225,6 +232,8 @@ function buildIsland() {
         for (let i = 0; i < 8; i++) box('plain', sx0 + 0.65, yb - H, zs + i * 0.4 + 0.2, 1.3, (i + 1) * 0.4, 0.4, 0x9c8a70); // stairs from the floor below
       }
       lootSpots.push({ x: x - w / 4, y: yb, z: z + d / 5 }, { x: x - w / 2 + 1.2, y: yb, z: z - d / 2 + 1.2 });
+      if (d >= 6) { box('plain', x - w / 4, yb, z - d / 2 + 0.9, Math.min(2, w / 3), 0.85, 0.8, pk([0x6b4226, 0x8b5a2b, 0x5a3a22])); } // table / counter
+      if (w >= 8 && d >= 7) box('plain', x - w / 2 + 0.65, yb, z + d / 2 - 1.4, 0.9, 0.55, 2, pk([0xc1121f, 0x1d3557, 0x2a9d8f])); // bed / couch
       if (w >= 9) lootSpots.push({ x: x + w / 5 - 1.2, y: yb, z: z + d / 2 - 1.3 });
     }
     const topY = y0 + floors * H;
@@ -470,5 +479,6 @@ export const ABOKI_SPOTS = LOCATIONS.map((L) => {
 export const SHOP = {
   medkit: { name: 'Agbo (+40 HP)', price: 150 }, armor: { name: 'Ankara vest (+50 armour)', price: 250 }, ammo: { name: 'Ammo box', price: 100 },
   cutlass: { name: 'Cutlass', price: 150 }, deagle: { name: 'Oga Deagle', price: 350 }, uzi: { name: 'Area Boy Uzi', price: 400 },
+  frag: { name: 'Frag grenade', price: 200 }, molotov: { name: 'Molotov', price: 150 },
   m4: { name: 'Eko M4', price: 600 }, dmr: { name: 'Third Mainland DMR', price: 700 }, rpg: { name: 'Oyinbo RPG', price: 1200 },
 };

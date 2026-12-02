@@ -10,7 +10,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { CLASSES, CKEYS, WEAPON_CATS, ABOKI_SPOTS, SHOP } from '/shared/world.js';
+import { CLASSES, CKEYS, WEAPON_CATS, ABOKI_SPOTS, SHOP, THROWABLES, OUTFITS } from '/shared/world.js';
 import { terrainH, onRoad } from '/shared/world.js';
 import { HALF, WORLD, WEAPONS, WKEYS, ZONE_PHASES, CANOPY, LOCATIONS, NPC_SPOTS, VEHICLES, VKEYS, clamp, groundHeight, pushOut, locationAt, isWater, waterLevel, seatPos } from '/shared/world.js';
 import { Match, MODES } from '/shared/sim.js';
@@ -55,7 +55,11 @@ const camera = new THREE.PerspectiveCamera(S.fov, innerWidth / innerHeight, 0.08
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-const SUN_DIR = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 16), THREE.MathUtils.degToRad(-125));
+// time of day: day / dusk / harmattan haze / night (Settings → Graphics; 'random' picks one per visit)
+const MOOD = S.mood !== 'random' ? S.mood : Math.random() < 0.5 ? 'day' : pick(['dusk', 'harmattan', 'night']);
+const MD = { day: { el: 16, sun: 0xffc896, si: 2.6, hemi: 0.55, fog: 0xd8b08a, fn: 1, ff: 1, exp: 0.8 }, dusk: { el: 4, sun: 0xff8a50, si: 2.0, hemi: 0.42, fog: 0xc98a6a, fn: 0.9, ff: 0.85, exp: 0.72 },
+  harmattan: { el: 22, sun: 0xffd9a0, si: 1.7, hemi: 0.7, fog: 0xc9a77c, fn: 0.35, ff: 0.42, exp: 0.85 }, night: { el: -6, sun: 0x8fa8ff, si: 0.9, hemi: 0.35, fog: 0x1c2538, fn: 0.6, ff: 0.65, exp: 0.72 } }[MOOD];
+const SUN_DIR = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - MD.el), THREE.MathUtils.degToRad(-125));
 function makeSky() {
   const s = new Sky(); s.scale.setScalar(5000);
   const u = s.material.uniforms;
@@ -70,9 +74,11 @@ scene.add(makeSky());
   scene.environment = pmrem.fromScene(env, 0, 0.1, 10000).texture;
   scene.environmentIntensity = 0.55;
 }
-scene.fog = new THREE.Fog(0xd8b08a, (HQ ? 90 : 60) * S.view, (HQ ? 520 : 300) * S.view);
-scene.add(new THREE.HemisphereLight(0xffe8cc, 0x5a3a24, 0.55));
-const sun = new THREE.DirectionalLight(0xffc896, 2.6);
+scene.fog = new THREE.Fog(MD.fog, (HQ ? 90 : 60) * S.view * MD.fn, (HQ ? 520 : 300) * S.view * MD.ff);
+if (MOOD === 'night') { const moon = SUN_DIR.clone(); moon.y = Math.abs(moon.y) + 0.5; SUN_DIR.copy(moon.normalize()); }
+scene.add(new THREE.HemisphereLight(MOOD === 'night' ? 0x9fb0ff : 0xffe8cc, 0x5a3a24, MD.hemi));
+const sun = new THREE.DirectionalLight(MD.sun, MD.si);
+renderer.toneMappingExposure = MD.exp;
 sun.position.copy(SUN_DIR).multiplyScalar(200);
 scene.add(sun, sun.target);
 if (HQ) {
@@ -1080,6 +1086,7 @@ function updateHUD(dt) {
   $('zoneTxt').classList.toggle('warn', zone.mode === 'shrink' || outsideZone(player.pos));
   setText('wName', w.def.name + (player.reloadT > 0 ? ' — reloading…' : ''));
   setText('cashTxt', '₦' + (player.cash || 0));
+  setText('nadeTxt', `💣${player.nades?.frag || 0} 🔥${player.nades?.molotov || 0}`);
   nearAboki = !arena && player.alive && !myVeh ? ABOKI_SPOTS.find((a) => Math.hypot(a.x - player.pos.x, a.z - player.pos.z) < 4) : null;
   $('bShop').classList.toggle('hidden', !nearAboki);
   if (nearAboki && !isTouch) setText('grabHint', `Press ${K.shop.replace('Key', '')} — buy from Aboki 🛒`), $('grabHint').classList.remove('hidden');
@@ -1164,6 +1171,7 @@ function drawMinimap(dt) {
   }
   mm.font = '13px system-ui'; mm.textAlign = 'center'; mm.textBaseline = 'middle';
   for (const v of VEH.values()) if (Math.abs(v.pos.x) < HALF + 8 && Math.abs(v.pos.z) < HALF + 8) mm.fillText(VICON[v.type], X(v.pos.x), X(v.pos.z));
+  if (!arena) { mm.font = '11px system-ui'; for (const a of ABOKI_SPOTS) mm.fillText('🛒', X(a.x), X(a.z)); mm.font = '13px system-ui'; }
   for (let i = pings.length - 1; i >= 0; i--) {
     const p = pings[i]; p.t -= dt;
     if (p.t <= 0) { pings.splice(i, 1); continue; }
@@ -1198,11 +1206,12 @@ function onMsg(m) {
     }
     case 'start': {
       myId = m.you; myTeam = m.team; gameMode = m.mode || 'solo';
-      for (const [id, name, human, team, ci] of m.ents) {
+      for (const [id, name, human, team, ci, oi] of m.ents) {
         teamOf.set(id, team);
         const cls = CKEYS[ci] || 'ogun';
         if (id === myId) { player.cls = cls; continue; }
         const a = new Avatar(id, name, !!human); a.cls = cls;
+        if (oi && gameMode !== 'tdm') a.setTeamTint?.(OUTFITS[oi].tint);
         if (team === myTeam) { a.mate = true; a.root.add(nameTag(`${CLASSES[cls].icon} ${name}`)); a.setTeamTint?.(0xd2f2d8); }
         else if (m.mode === 'tdm') a.setTeamTint?.(0xf5c4c4);
         avatars.set(id, a);
@@ -1216,12 +1225,13 @@ function onMsg(m) {
       arena = m.arena || null;
       if (arena) {
         player.pos.y = m.spawn.y; player.landed = true;
-        player.slots = [mkWeapon('pistol'), mkWeapon(arena.prim)]; player.cur = 1;
+        player.slots = arena.ladder ? [mkWeapon(arena.prim), null] : [mkWeapon('pistol'), mkWeapon(arena.prim)]; player.cur = arena.ladder ? 0 : 1;
         $('aliveLbl').textContent = gameMode === 'tdm' ? '' : 'KILLS TO WIN'; $('scoreBtn').classList.remove('hidden'); $('teamsPill').classList.add('hidden');
       }
       aliveCount = m.ents.length;
       beginPlay(m.ents.filter((e) => e[2]).length);
-      if (arena) { buildVM(player.slots[1].def); stopMusic(3); toast(gameMode === 'tdm' ? `TEAM DEATHMATCH — first team to ${arena.goal} kills! 🔫` : `FREE-FOR-ALL — first to ${arena.goal} kills! 🔥`, 'gold', 3); }
+      player.nades = { frag: arena ? 1 : 0, molotov: arena ? 1 : 0 };
+      if (arena) { buildVM(player.slots[player.cur].def); stopMusic(3); toast(gameMode === 'tdm' ? `TEAM DEATHMATCH — first team to ${arena.goal} kills! 🔫` : arena.ladder ? `GUN GAME — every kill = new gun. Finish with the knife! 🔪` : `FREE-FOR-ALL — first to ${arena.goal} kills! 🔥`, 'gold', 3); }
       if (mode === 'online' && gameMode !== 'solo') { // squad voice chat with the human teammates
         const ids = m.ents.filter((e) => e[3] === myTeam && e[2] && e[0] !== myId).map((e) => e[0]);
         voice = new Voice(net.send, myId);
@@ -1234,6 +1244,8 @@ function onMsg(m) {
       const near = (x, z, r) => Math.hypot(x - camera.position.x, z - camera.position.z) < r;
       const vol = (x, z, r) => clamp(1 - Math.hypot(x - camera.position.x, z - camera.position.z) / r, 0.15, 1);
       const who = m.id === myId ? 'You' : avatars.get(m.id)?.name || '';
+      if (m.k === 'throw') { throwArc(m); break; }
+      if (m.k === 'fire') { burnFx(m.x, m.y, m.z, m.d); if (near(m.x, m.z, 60)) sfx('whoosh'); break; }
       if (m.k === 'boom') { warnRing(m.x, m.y, m.z, 0xff6a00, 1.2); for (let i = 0; i < 14; i++) puff(new THREE.Vector3(m.x + rnd(-3, 3), m.y + rnd(0, 3), m.z + rnd(-3, 3)), i % 2 ? 0xff7b00 : 0x444444, 2.2); if (near(m.x, m.z, 300)) sfx('thunder', vol(m.x, m.z, 300)); if (near(m.x, m.z, 25)) { const fl = $('flash'); fl.style.opacity = 0.5; setTimeout(() => (fl.style.opacity = 0), 80); } break; }
       if (VOICE_LINES[m.k]) { const a = avatars.get(m.id), p = a ? a.root.position : player.pos; if (m.id === myId || near(p.x, p.z, 35) || near(m.x, m.z, 20)) powerCall(m.k); }
       if (m.k === 'thunder') { warnRing(m.x, m.y, m.z, 0x7cc4ff, 0.8); if (near(m.x, m.z, 150)) sfx('rumble', vol(m.x, m.z, 150)); }
@@ -1357,16 +1369,18 @@ function onMsg(m) {
       } else { const a = avatars.get(m.id); if (a) { a.alive = true; a.downed = false; a.root.position.set(m.x, m.y, m.z); rebuildTargets(); } }
       break;
     }
+    case 'nade': break;
     case 'cash': player.cash = m.n; toast(`+₦${m.got} 💵`, 'gold', 1); sfx('pickup'); break;
     case 'bought': {
       player.cash = m.cash;
       if (!m.ok) { toast('Your money no reach 😅', 'red', 1.4); sfx('empty'); break; }
       sfx('pickup');
-      if (WEAPONS[m.item]) { pendingSwap = -1; gotLoot(m.item, -1); } else if (m.item === 'ammo') gotLoot('ammo', -1);
+      if (WEAPONS[m.item]) { pendingSwap = -1; gotLoot(m.item, -1); } else if (m.item === 'ammo' || THROWABLES[m.item]) gotLoot(m.item, -1);
       else toast(`Aboki: ${SHOP[m.item].name} ✔`, 'gold', 1.4);
       if ($('shop') && !$('shop').classList.contains('hidden')) openShop();
       break;
     }
+    case 'gg': player.slots = [mkWeapon(m.w), null]; player.cur = -1; switchTo(0); toast(`🔫 ${WEAPONS[m.w].name} (${m.lvl + 1}/${arena ? arena.goal : 12})`, 'gold', 1.4); break;
     case 'refill': for (const w of player.slots) if (w) w.reserve = Math.max(w.reserve, w.def.reserve); break;
     case 'score': arenaScore = m; if (!$('scoreboard').classList.contains('hidden')) renderScoreboard(); break;
     case 'loot+': for (const [id, type, x, y, z] of m.items) addLoot(id, type, x, y, z); break;
@@ -1421,6 +1435,8 @@ addEventListener('keydown', (e) => {
   if (e.code === K.crouch && !e.repeat) crouch();
   if (e.code === K.prone && !e.repeat) prone();
   if (e.code === K.shop && !e.repeat) openShop();
+  if (e.code === K.frag && !e.repeat) throwNade('frag');
+  if (e.code === K.molotov && !e.repeat) throwNade('molotov');
   if (e.code === K.power && !e.repeat) usePower();
   if (e.code === K.revive && !e.repeat) startRevive();
   if (e.code === K.talk && !e.repeat) talk(true);
@@ -1502,6 +1518,7 @@ touchEl.addEventListener('touchstart', (e) => {
       else if (act === 'crouch') crouch();
       else if (act === 'prone') prone();
       else if (act === 'shop') openShop();
+      else if (act === 'nade') throwNade(player.nades?.frag ? 'frag' : 'molotov');
       continue;
     }
     if (t.clientX < innerWidth * 0.42 && tState.moveId === null) {
@@ -1606,6 +1623,7 @@ function gotLoot(type, id) {
     }
     pendingSwap = 0;
   } else if (type === 'ammo') { for (const s of player.slots) if (s) s.reserve += s.def.mag * 2; toast('Ammo +', '', 0.9); sfx('pickup'); }
+  else if (THROWABLES[type]) { player.nades ||= { frag: 0, molotov: 0 }; player.nades[type] = Math.min(3, player.nades[type] + 1); toast(`${THROWABLES[type].icon} ${THROWABLES[type].name} +1`, '', 1); sfx('pickup'); }
   else if (type === 'medkit') { toast('Agbo don work! +40 🌿', '', 1); sfx('heal'); }
   else if (type === 'armor') { toast('Ankara vest on! 🛡️', '', 1); sfx('armor'); }
 }
@@ -1620,7 +1638,8 @@ function playerPickups() {
     if (WEAPONS[t]) {
       if (player.slots.some((s) => s && s.key === t) || !player.slots[1]) want = true;
       else nearWeapon = it;
-    } else if (t === 'ammo') want = true;
+    } else if (t === 'ammo' || t === 'cash') want = true;
+    else if (THROWABLES[t]) want = (player.nades?.[t] || 0) < 3;
     else if (t === 'medkit') want = player.hp < 100;
     else if (t === 'armor') want = player.armor < 100;
     if (want) { it.pending = now; net.send({ t: 'p', id: it.id }); }
@@ -1800,8 +1819,8 @@ let selMode = localStorage.getItem('af_mode') || 'squad';
 function setMode(m) {
   selMode = m; localStorage.setItem('af_mode', m);
   for (const b of document.querySelectorAll('[data-mode]')) b.classList.toggle('on', b.dataset.mode === m);
-  $('partyRow').classList.toggle('hidden', m === 'solo' || m === 'ffa');
-  $('modeNote').textContent = { solo: '25 players, last one standing', duo: 'Teams of 2, last team standing', squad: 'Teams of 4, last squad standing', tdm: '6v6 • respawn • first team to 50 kills or 8 min', ffa: '10 players • respawn • first to 25 kills' }[m] || '';
+  $('partyRow').classList.toggle('hidden', m === 'solo' || m === 'ffa' || m === 'gungame');
+  $('modeNote').textContent = { solo: '25 players, last one standing', duo: 'Teams of 2, last team standing', squad: 'Teams of 4, last squad standing', tdm: '6v6 • respawn • first team to 50 kills or 8 min', ffa: '10 players • respawn • first to 25 kills', gungame: '10 players • every kill = next gun • 12 guns, finish with the knife' }[m] || '';
 }
 let selPrim = localStorage.getItem('af_prim') || 'rifle';
 function setPrim(p) { selPrim = p; localStorage.setItem('af_prim', p); for (const b of document.querySelectorAll('[data-prim]')) b.classList.toggle('on', b.dataset.prim === p); }
@@ -1840,7 +1859,7 @@ $('installBtn').addEventListener('click', async () => { if (!installEvt) return;
 function startTraining() {
   mode = 'local';
   localMatch = new Match((to, msg) => { if (to == null || to === myId) onMsg(msg); }, { mode: selMode, teamSize: MODES[selMode] });
-  myId = localMatch.addHuman(me ? me.name : playerName(), '', selCls, selPrim);
+  myId = localMatch.addHuman(me ? me.name : playerName(), '', selCls, selPrim, outfitOk(S.outfit) ? S.outfit : 0);
   net = { send: (msg) => localMatch.handle(myId, msg) };
   localMatch.start();
 }
@@ -1861,6 +1880,7 @@ function showProfile(p) {
   $('pXp').style.width = Math.round(100 * (p.xp - p.xpLo) / Math.max(1, p.xpHi - p.xpLo)) + '%';
   $('pXpTxt').textContent = `${p.xp - p.xpLo} / ${p.xpHi - p.xpLo} XP to level ${p.level + 1}`;
   $('pAvatar').textContent = CLASSES[selCls]?.icon || '⚡';
+  if ($('outfitRow')) renderOutfits();
 }
 function showAuth(on) { $('auth').classList.toggle('hidden', !on); if (on) setTimeout(() => $('authUser').focus(), 50); }
 function setRegMode(r) {
@@ -1936,8 +1956,8 @@ function startOnline() {
   $('lobbyStatus').textContent = 'Connecting to server…';
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   net = { send: (msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); } };
-  const party = selMode === 'solo' || selMode === 'ffa' ? '' : $('partyInput').value.trim().toUpperCase();
-  ws.onopen = () => { $('lobbyStatus').textContent = 'Finding players…'; ws.send(JSON.stringify({ t: 'join', token, mode: selMode, party, cls: selCls, prim: selPrim })); };
+  const party = selMode === 'solo' || selMode === 'ffa' || selMode === 'gungame' ? '' : $('partyInput').value.trim().toUpperCase();
+  ws.onopen = () => { $('lobbyStatus').textContent = 'Finding players…'; ws.send(JSON.stringify({ t: 'join', token, mode: selMode, party, cls: selCls, prim: selPrim, outfit: outfitOk(S.outfit) ? S.outfit : 0 })); };
   ws.onmessage = (ev) => { try { const m = JSON.parse(ev.data); if (m.t === 'auth') { localStorage.removeItem('af_token'); location.reload(); return; } onMsg(m); } catch (err) { console.error(err); } };
   ws.onclose = () => {
     if (state === 'playing') {
@@ -1966,7 +1986,7 @@ $('againBtn').addEventListener('click', () => location.reload());
 
 // ================================================================ settings hooks, touch layout, AUTO FIRE, landscape
 const settingsOpen = () => { const el = $('settings'); return !!el && !el.classList.contains('hidden'); };
-const TOUCH_IDS = ['stick', 'bFire', 'bFire2', 'bAim', 'bJump', 'bReload', 'bSwap', 'bGrab', 'bEnter', 'bRevive', 'bMic', 'bChat', 'bPower', 'bHorn', 'bUp', 'bDown', 'bCrouch', 'bProne', 'bShop'];
+const TOUCH_IDS = ['stick', 'bFire', 'bFire2', 'bAim', 'bJump', 'bReload', 'bSwap', 'bGrab', 'bEnter', 'bRevive', 'bMic', 'bChat', 'bPower', 'bHorn', 'bUp', 'bDown', 'bCrouch', 'bProne', 'bShop', 'bNade'];
 function applyTouch() {
   touchEl.style.setProperty('--bs', S.btnSize); touchEl.style.setProperty('--bo', S.btnOpacity);
   for (const id of TOUCH_IDS) {
@@ -2034,6 +2054,24 @@ function powerCall(cls) {
   u.pitch = L[1]; u.rate = L[2]; u.volume = S.voice; speechSynthesis.speak(u);
 }
 
+// ================================================================ grenades + molotovs
+function throwNade(k) {
+  if (!net || state !== 'playing' || !player.alive || player.downed || myVeh || !player.landed) return;
+  if (!(player.nades?.[k] > 0)) { toast(`No ${THROWABLES[k].name} — find or buy one`, 'red', 1); sfx('empty'); return; }
+  camera.getWorldDirection(_dir); raycaster.set(camera.position, _dir); raycaster.far = 35;
+  const hit = raycaster.intersectObjects(worldMeshes, false)[0];
+  const p = hit ? hit.point : camera.position.clone().addScaledVector(_dir, 25);
+  player.nades[k]--; net.send({ t: 'throw', k, x: r2(p.x), y: r2(p.y), z: r2(p.z) }); sfx('whoosh');
+}
+const nadeGeo = new THREE.SphereGeometry(0.14, 8, 6);
+function throwArc(m) { // little grenade / bottle flying in an arc
+  const mesh = new THREE.Mesh(nadeGeo, std(m.n === 'frag' ? 0x3b4a2a : 0x6b8f3a)); scene.add(mesh);
+  const a = new THREE.Vector3().fromArray(m.f), b = new THREE.Vector3().fromArray(m.to), t0 = performance.now(), T = Math.min(m.dur, 1) * 1000;
+  const step = () => { const k = Math.min(1, (performance.now() - t0) / T); mesh.position.lerpVectors(a, b, k); mesh.position.y += Math.sin(k * Math.PI) * 4; if (k < 1) requestAnimationFrame(step); else setTimeout(() => scene.remove(mesh), Math.max(0, m.dur * 1000 - T)); };
+  step();
+}
+function burnFx(x, y, z, d) { let n = 0; const iv = setInterval(() => { for (let i = 0; i < 3; i++) puff(new THREE.Vector3(x + rnd(-3, 3), y + rnd(0.1, 1.2), z + rnd(-3, 3)), pick([0xff7b00, 0xffb703, 0xe63946]), 1.4); if (++n > d * 7) clearInterval(iv); }, 140); }
+
 // ================================================================ Aboki kiosks + shop
 let nearAboki = null;
 function buildKiosks() {
@@ -2060,6 +2098,13 @@ function openShop() {
   el.classList.remove('hidden');
 }
 
+// outfits unlocked by level
+const outfitOk = (i) => !!OUTFITS[i] && OUTFITS[i].lvl <= (me ? me.level : 1);
+function renderOutfits() {
+  $('outfitRow').innerHTML = OUTFITS.map((o, i) => `<button data-outfit="${i}" class="${S.outfit === i ? 'on' : ''} ${outfitOk(i) ? '' : 'locked'}" title="${outfitOk(i) ? o.name : 'Unlocks at level ' + o.lvl}"><i style="background:#${o.tint.toString(16).padStart(6, '0')}"></i>${o.name}${outfitOk(i) ? '' : ` 🔒${o.lvl}`}</button>`).join('');
+}
+$('outfitRow').addEventListener('click', (e) => { const b = e.target.closest('[data-outfit]'); if (!b) return; const i = +b.dataset.outfit; if (!outfitOk(i)) { $('tip').textContent = `Reach level ${OUTFITS[i].lvl} to unlock ${OUTFITS[i].name}`; return; } S.outfit = i; saveSettings(); renderOutfits(); });
+renderOutfits();
 // menu tabs (PLAY / LOADOUT)
 for (const b of document.querySelectorAll('[data-nav]')) b.addEventListener('click', () => {
   for (const x of document.querySelectorAll('[data-nav]')) x.classList.toggle('on', x === b);

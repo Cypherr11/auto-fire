@@ -153,3 +153,16 @@ Tested: headless Solo / Squad / TDM matches run to completion on the new island.
 
 ## ⚠️ Live deploy is stuck on v0.6
 None of tonight's pushes went live. https://autofire-naija.onrender.com still serves v0.6 (`/api/register` returns "Not found"), and GitHub has all the commits. The most likely cause is that the Blueprint change (`render.yaml` now adds a Postgres database) is waiting for approval, or failed, in Render. Please open the Render dashboard → **Blueprints** → approve/sync, or check **autofire-naija → Events** for a failed build. If the free Postgres can't be created (one per account), remove the `databases:` block and the `DATABASE_URL` env var from `render.yaml`. The game then falls back to a JSON file, and accounts reset on each deploy. I couldn't sign in to Render myself.
+
+---
+
+# Update — v0.9 upgrades
+
+- **Deploy fixed:** Render had never auto-deployed (only the first v0.6 deploy ran). I started a manual deploy and v0.8 went live. The service is not linked to `render.yaml`, so **`SESSION_SECRET` and the Postgres database are not set on the live service.** Accounts work, but they are wiped whenever the free instance restarts, and players get logged out. See the next steps below.
+- **Grenades + Molotovs:** press **3** to throw a frag (100 damage, 6.5 m, 1.6 s fuse) and **4** for a Molotov (ogogoro bottle, burns 5 s). On phones, tap 💣. Carry up to 3 of each. They're found as loot, sold at the Aboki, and you get 1 of each in TDM/FFA/Gun Game. The server checks every throw.
+- **Gun Game mode:** 10 players. Every kill moves you to the next of 12 guns (Uzi → … → Deagle → Eko 9 → knife), and the first to finish wins.
+- **Outfits unlocked by level:** Standard, Ankara Green (Lv2), Lagos Night/black (Lv3), Agbada Gold (Lv5), Eko Camo (Lv7), Owambe Purple (Lv10), Oga at the Top (Lv15). Pick one in LOADOUT. The server checks the level, and other players see it on the realistic soldier.
+- **Furniture inside buildings:** tables/counters and beds/couches give cover indoors.
+- **Minimap:** 🛒 Aboki markers.
+- **Time of day:** day / dusk / harmattan haze / night, chosen at random per visit, or set in Settings → Graphics.
+- **Bug fix:** cash on the floor is now picked up automatically.
