@@ -453,3 +453,4 @@ body.touch #weapon { pointer-events: auto; cursor: pointer; }
 .board .it small { width: 30px; color: #9ab; } .board .it span { font-weight: 800; color: #ffd34d; } .board .meRow { background: rgba(255,211,77,.14); border: 1px solid rgba(255,211,77,.4); }
 .board { max-height: 50vh; overflow-y: auto; }
 #killcam { position: absolute; left: 50%; top: 14%; transform: translateX(-50%); z-index: 16; padding: 8px 16px; border-radius: 10px; background: rgba(193,18,31,.8); color: #fff; font-weight: 900; letter-spacing: 1px; font-size: 14px; white-space: nowrap; }
+#viewBtn { font-size: 11px !important; font-weight: 900; letter-spacing: .5px; }

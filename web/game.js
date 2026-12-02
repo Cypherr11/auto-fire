@@ -1174,7 +1174,7 @@ function updateHUD(dt) {
   const sniping = player.ads && w.def.cat === 'sniper' && !driving;
   $('scope').classList.toggle('hidden', !sniping);
   $('crosshair').style.opacity = driving || spectating ? 0 : player.ads ? 0.3 : 1;
-  vm.visible = !sniping && player.landed && !driving && !spectating && player.alive && !player.downed && !reviveTarget;
+  vm.visible = !(S.tpp && !player.ads) && !sniping && player.landed && !driving && !spectating && player.alive && !player.downed && !reviveTarget;
   // knocked down / revive
   $('downedUI').classList.toggle('hidden', !player.downed || !player.alive);
   if (player.cls) {
@@ -1543,6 +1543,7 @@ addEventListener('keydown', (e) => {
   if (e.code === K.swap) cycleSlot();
   if (e.code === 'Digit3' && K.frag !== 'Digit3') switchTo(2);
   if (e.code === K.ping && !e.repeat) sendPing();
+  if (e.code === K.view && !e.repeat) toggleView();
   if (e.code === K.grab && !e.repeat) plantHold(true);
   if (e.code === K.grab) grabNearby();
   if (e.code === K.vehicle && !e.repeat) enterOrExit();
@@ -1800,7 +1801,24 @@ function playerPickups() {
   $('bGrab').classList.toggle('hidden', !nearWeapon);
 }
 
-let camH = 1.6;
+let camH = 1.6, myAv = null;
+const _tp = new THREE.Vector3(), _tp2 = new THREE.Vector3(), _tp3 = new THREE.Vector3();
+function updateMyAvatar(dt, show) { // your own character, only drawn in third person
+  if (!show) { if (myAv) myAv.root.visible = false; return; }
+  if (!myAv) {
+    myAv = new Avatar(myId || 9999, me ? me.name : 'You', true); myAv.cls = player.cls; myAv.mate = true;
+    if (S.outfit && OUTFITS[S.outfit] && gameMode !== 'tdm') myAv.setTeamTint?.(OUTFITS[S.outfit].tint);
+  }
+  const w = player.slots[player.cur];
+  myAv.root.visible = true; myAv.alive = true; myAv.downed = !!player.downed; myAv.stance = player.slideT > 0 ? 1 : player.stance || 0;
+  myAv.snap(player.pos.x, player.pos.y, player.pos.z, player.yaw, true, player.landed, w ? w.key : 'pistol');
+  myAv.root.position.set(player.pos.x, player.pos.y, player.pos.z); myAv.root.rotation.y = player.yaw; // no lag for yourself
+  myAv.speed = Math.hypot(player.mvx || 0, player.mvz || 0);
+  if (input.fire) myAv.shootT = 0.3;
+  myAv.update(dt);
+  myAv.root.position.set(player.pos.x, player.pos.y, player.pos.z); myAv.root.rotation.y = player.yaw;
+}
+function toggleView() { S.tpp = !S.tpp; saveSettings(); $('viewBtn').textContent = S.tpp ? 'TPP' : 'FPP'; toast(S.tpp ? 'Third-person view 👁 (aiming switches to first person)' : 'First-person view', '', 1.4); }
 function crouch() { // C: crouch; while sprinting: slide
   if (!player.landed || myVeh || player.downed || !player.alive) return;
   const sprint = keys.ShiftLeft || keys.ShiftRight || Math.hypot(touchMove.x, touchMove.y) > 0.92;
@@ -1908,6 +1926,20 @@ function updatePlayer(dt) {
   camH += ((player.slideT > 0 || player.stance === 1 ? 1.0 : player.stance === 2 ? 0.4 : 1.6) - camH) * Math.min(1, dt * 12);
   camera.position.set(player.pos.x, player.pos.y + (myVeh ? 0.7 : player.downed ? 0.45 : camH), player.pos.z);
   camera.rotation.set(player.pitch + (player.pw & 4 ? Math.sin(performance.now() / 180) * 0.08 : 0), player.yaw + (player.pw & 4 ? Math.sin(performance.now() / 260) * 0.12 : 0), player.pw & 4 ? Math.sin(performance.now() / 300) * 0.25 : 0);
+  const tpp = S.tpp && !player.ads && !myVeh && player.alive;
+  if (tpp) vm.visible = false;
+  if (tpp) {
+    const cp = Math.cos(player.pitch), fx = -Math.sin(player.yaw) * cp, fy = Math.sin(player.pitch), fz = -Math.cos(player.yaw) * cp;
+    const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
+    _tp.set(player.pos.x, player.pos.y + (player.downed ? 0.6 : camH + 0.15), player.pos.z); // head
+    _tp2.set(_tp.x - fx * 3.3 + rx * 0.45, _tp.y - fy * 3.3 + 0.4, _tp.z - fz * 3.3 + rz * 0.45);
+    _tp3.copy(_tp2).sub(_tp); const len = _tp3.length(); _tp3.normalize();
+    raycaster.set(_tp, _tp3); raycaster.far = len;
+    const hit = raycaster.intersectObjects(worldMeshes, false)[0]; // keep the camera out of walls
+    if (hit) _tp2.copy(_tp).addScaledVector(_tp3, Math.max(0.4, hit.distance - 0.25));
+    camera.position.copy(_tp2);
+  }
+  updateMyAvatar(dt, tpp);
   const targetFov = player.ads ? w.def.zoom * S.fov / 75 * (player.att?.scope && w.def.cat !== 'sniper' ? 0.8 : 1) : S.fov;
   if (Math.abs(camera.fov - targetFov) > 0.1) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix(); }
   if (player.moving && player.onGround && !myVeh) bobT += dt * (sprint ? 13 : 9);
@@ -1938,7 +1970,7 @@ function beginPlay(humans) { setTimeout(() => { autoLayout(); applyTouch(); }, 5
 }
 function endGame(m) {
   if (state !== 'playing') return;
-  state = 'over'; player.alive = false; spectating = null; document.body.classList.remove('ingame'); sting(!!m.won); setMusicStyle('afro'); $('spectate').classList.add('hidden');
+  state = 'over'; player.alive = false; spectating = null; if (myAv) myAv.root.visible = false; document.body.classList.remove('ingame'); sting(!!m.won); setMusicStyle('afro'); $('spectate').classList.add('hidden');
   if (voice) { voice.close(); voice = null; } toggleQC(false); $('downedUI').classList.add('hidden'); $('reviveBar').classList.add('hidden');
   document.exitPointerLock?.(); stopLoops();
   $('touch').classList.add('hidden');
@@ -2249,6 +2281,8 @@ initSettings({
   closed: () => { if (state === 'playing' && usingMouse) lockPointer(); },
 });
 applyTouch();
+$('viewBtn').textContent = S.tpp ? 'TPP' : 'FPP';
+$('viewBtn').addEventListener('click', () => toggleView());
 $('setBtn').addEventListener('click', () => { document.exitPointerLock?.(); openSettings(state === 'playing'); });
 $('pauseSet').addEventListener('click', (e) => { e.stopPropagation(); openSettings(true); });
 let autoT = 0, autoFiring = false;

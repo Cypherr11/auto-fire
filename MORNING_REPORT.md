@@ -220,3 +220,4 @@ None of tonight's pushes went live. https://autofire-naija.onrender.com still se
 - **Ranked:** skill rating (SR) from online matches, based on placement and kills (arena wins +25, losses −12). Tiers: Bronze, Silver 1100, Gold 1300, Platinum 1500, Diamond 1800, Legend 2100. Your tier shows on the profile card, and the new **🏆 RANKED** tab has a top-25 leaderboard (`GET /api/leaderboard`).
 - **Graphics auto-tune:** on the first visit the game measures FPS in the menu and picks Low/Medium if the device is slow.
 - **Bug fix:** grenades and Molotovs lying on the ground were invisible (missing loot colour).
+- **Third-person view (TPP):** toggle with the **TPP/FPP** button (top-left), the **Y** key, or Settings → Graphics. The camera sits over your shoulder and shows your own character, and it won't pass through walls. Aiming (ADS) switches to first person, like CoD Mobile.

@@ -7,14 +7,14 @@ export const PRESETS = {
   high: { res: 1, shadows: 'high', view: 1, bloom: true, ao: false },
   ultra: { res: 1, shadows: 'high', view: 1.3, bloom: true, ao: true },
 };
-export const KEY_ACTIONS = { reload: 'Reload', swap: 'Switch weapon', grab: 'Grab loot', vehicle: 'Enter / exit vehicle', power: 'Use POWER', revive: 'Revive', talk: 'Push to talk', chat: 'Quick chat', horn: 'Horn', mute: 'Mute', crouch: 'Crouch / slide', prone: 'Lie down (prone)', shop: 'Aboki shop', frag: 'Throw grenade', molotov: 'Throw molotov', ping: 'Ping 📍', heal: 'Heal (use Agbo)' };
-const DEF_KEYS = { reload: 'KeyR', swap: 'KeyQ', grab: 'KeyE', vehicle: 'KeyF', power: 'KeyX', revive: 'KeyG', talk: 'KeyV', chat: 'KeyT', horn: 'KeyH', mute: 'KeyM', crouch: 'KeyC', prone: 'KeyZ', shop: 'KeyB', frag: 'Digit4', molotov: 'Digit5', ping: 'KeyP', heal: 'KeyH' };
+export const KEY_ACTIONS = { reload: 'Reload', swap: 'Switch weapon', grab: 'Grab loot', vehicle: 'Enter / exit vehicle', power: 'Use POWER', revive: 'Revive', talk: 'Push to talk', chat: 'Quick chat', horn: 'Horn', mute: 'Mute', crouch: 'Crouch / slide', prone: 'Lie down (prone)', shop: 'Aboki shop', frag: 'Throw grenade', molotov: 'Throw molotov', ping: 'Ping 📍', heal: 'Heal (use Agbo)', view: 'First / third person' };
+const DEF_KEYS = { reload: 'KeyR', swap: 'KeyQ', grab: 'KeyE', vehicle: 'KeyF', power: 'KeyX', revive: 'KeyG', talk: 'KeyV', chat: 'KeyT', horn: 'KeyH', mute: 'KeyM', crouch: 'KeyC', prone: 'KeyZ', shop: 'KeyB', frag: 'Digit4', molotov: 'Digit5', ping: 'KeyP', heal: 'KeyH', view: 'KeyY' };
 const oldQ = localStorage.getItem('af_quality'); // v0.6 setting
 const startPreset = ['low', 'high', 'ultra'].includes(oldQ) ? oldQ : isTouch ? 'low' : 'high';
 const DEF = {
   preset: startPreset, ...PRESETS[startPreset], fps: 0, fov: 75, mood: 'random', outfit: 0, skin: 0, title: 0, card: 0,
   sens: 1, adsSens: 1, invertY: false, keys: DEF_KEYS,
-  tSens: 1, btnSize: 1, btnOpacity: 0.9, layout: {}, autoFire: false, aimAssist: true, haptics: true, gyro: 'off', gyroSens: 1, gyroInvert: false, autoTuned: false,
+  tSens: 1, btnSize: 1, btnOpacity: 0.9, layout: {}, autoFire: false, aimAssist: true, haptics: true, tpp: false, gyro: 'off', gyroSens: 1, gyroInvert: false, autoTuned: false,
   music: +(localStorage.getItem('af_music') ?? 0.6), sfx: +(localStorage.getItem('af_sfx') ?? 0.8), voice: 0.9,
 };
 let saved = {};
@@ -34,6 +34,7 @@ const TABS = {
     ['ao', 'Ambient occlusion', 'check'],
     ['fps', 'FPS cap', 'select', [30, 60, 0], (v) => (+v ? v : 'Unlimited')],
     ['fov', 'Field of view', 'range', [60, 100, 1], (v) => v + '°'],
+    ['tpp', 'Third-person view (TPP)', 'check'],
     ['mood', 'Time of day', 'select', ['random', 'day', 'dusk', 'harmattan', 'night']],
   ],
   Controls: [
@@ -104,8 +105,8 @@ function render(el, inGame) {
     const t = e.target, v = t.type === 'checkbox' ? t.checked : t.type === 'range' ? +t.value : isNaN(+t.value) ? t.value : +t.value;
     S[k] = v;
     if (k === 'preset' && PRESETS[v]) Object.assign(S, PRESETS[v]);
-    else if (TABS.Graphics.some((r) => r[0] === k) && k !== 'fov' && k !== 'fps' && k !== 'mood') S.preset = 'custom';
-    if (TABS.Graphics.some((r) => r[0] === k) && k !== 'fov' && k !== 'fps') gfxDirty = true;
+    else if (TABS.Graphics.some((r) => r[0] === k) && k !== 'fov' && k !== 'fps' && k !== 'mood' && k !== 'tpp') S.preset = 'custom';
+    if (TABS.Graphics.some((r) => r[0] === k) && k !== 'fov' && k !== 'fps' && k !== 'tpp' && k !== 'mood') gfxDirty = true;
     if (k === 'mood') S.preset = S.preset; // time of day is not part of the preset
     saveSettings(); hooks.changed?.(k);
     if (t.type === 'range') { const fmt = TABS[tab].find((r) => r[0] === k)[4]; t.nextElementSibling.textContent = fmt(v); }
