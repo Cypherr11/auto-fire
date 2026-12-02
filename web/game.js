@@ -423,9 +423,18 @@ async function loadModels(onProgress) {
     MODELS.guns[k] = { scene: g, size: box.getSize(new THREE.Vector3()), min: box.min.clone(), max: box.max.clone() };
   });
   MODELS.ready = true;
+  if (S.preset !== 'low') {
+    try {
+      const g = await loader.loadAsync('/models/human.glb');
+      const clips = {}; for (const c of g.animations) clips[c.name] = c;
+      MODELS.human = { scene: g.scene, clips };
+    } catch (err) { console.warn('realistic character failed to load; using toon models', err); }
+  }
 }
 
 const HITBOX_M = new THREE.MeshBasicMaterial({ visible: false });
+const HUMAN_TINT = [0xffffff, 0xe8d3b0, 0xc9d6c0, 0xd8c4c4, 0xbfc9d9, 0xd9d0b8]; // subtle uniform variations
+const _hv = new THREE.Vector3();
 const HB_BODY = new THREE.BoxGeometry(0.6, 1.35, 0.45), HB_HEAD = new THREE.SphereGeometry(0.22, 8, 6);
 class Avatar {
   constructor(id, name, human) {
@@ -434,7 +443,7 @@ class Avatar {
     const v = id * 7919;
     this.root = new THREE.Group();
     this.body = new THREE.Group(); this.root.add(this.body);
-    if (MODELS.ready) this.buildModel(v); else this.buildBlocks(v);
+    if (MODELS.human) this.buildHuman(v); else if (MODELS.ready) this.buildModel(v); else this.buildBlocks(v);
     this.chute = new THREE.Mesh(G.chute, std(CANOPY[v % CANOPY.length], { side: THREE.DoubleSide })); this.chute.position.y = 5; this.root.add(this.chute);
     scene.add(this.root);
   }
@@ -474,6 +483,57 @@ class Avatar {
     this.body.add(hb, hh); this.hits.push(hb, hh); this.hb = hb; this.hh = hh;
     this.animAcc = 0;
   }
+  buildHuman(v) { // realistic rigged soldier (three.js example model), uniform tinted per avatar
+    const model = cloneSkinned(MODELS.human.scene);
+    const tint = HUMAN_TINT[v % HUMAN_TINT.length];
+    const cache = new Map();
+    model.traverse((o) => {
+      if (o.isBone && o.name === 'mixamorigRightHand') this.hand = o;
+      if (!o.isMesh) return;
+      o.castShadow = HQ; o.frustumCulled = false;
+      if (!cache.has(o.material)) { const c = o.material.clone(); if (!/visor/i.test(c.name)) c.color.setHex(tint); cache.set(o.material, c); }
+      o.material = cache.get(o.material);
+    });
+    this.tintMats = [...cache.values()].filter((m) => !/visor/i.test(m.name));
+    this.realistic = true; this.model = model; this.body.add(model);
+    this.mixer = new THREE.AnimationMixer(model); this.actions = {};
+    for (const [n, c] of Object.entries(MODELS.human.clips)) if (n !== 'TPose') this.actions[n] = this.mixer.clipAction(c);
+    this.play('Idle', 0);
+    this.guns = {}; this.setWeapon('pistol');
+    const hb = new THREE.Mesh(HB_BODY, HITBOX_M); hb.position.y = 0.78; hb.userData = { av: this, head: false };
+    const hh = new THREE.Mesh(HB_HEAD, HITBOX_M); hh.position.y = 1.58; hh.userData = { av: this, head: true };
+    this.body.add(hb, hh); this.hits.push(hb, hh); this.hb = hb; this.hh = hh;
+    this.animAcc = 0;
+  }
+  setTeamTint(hex) { if (this.tintMats) for (const m of this.tintMats) m.color.setHex(hex); }
+  updateHuman(dt) {
+    const p = this.root.position;
+    if (!this.alive || this.downed) { // procedural fall (death / knocked down)
+      if (!this.alive) this.deadT += dt; else this.deadT = Math.min(this.deadT + dt, 0.4);
+      this.body.rotation.x = Math.max(-Math.PI / 2, -this.deadT * 5);
+      this.body.position.y = Math.min(0.15, this.deadT * 0.6);
+      this.hb.position.y = 0.3; this.hh.position.y = 0.35;
+      if (this.deadT > 12 && !this.alive) this.root.visible = false;
+      return;
+    }
+    if (this.deadT) { this.deadT = 0; this.body.rotation.x = 0; this.body.position.y = 0; this.hb.position.y = 0.78; this.hh.position.y = 1.58; } // respawned / revived
+    this.play(!this.landed ? 'Idle' : this.speed > 3 ? 'Run' : this.speed > 0.6 ? 'Walk' : 'Idle', 0.2);
+    if (this.cur) this.cur.timeScale = this.speed > 3 ? clamp(this.speed / 6, 0.7, 1.4) : 1;
+    const far = Math.hypot(p.x - player.pos.x, p.z - player.pos.z) > 90;
+    this.animAcc += dt;
+    if (!far || this.animAcc > 0.1) {
+      this.mixer.update(this.animAcc); this.animAcc = 0;
+      // aim pose: lean the chest forward a little, more while shooting (on top of the animation)
+      this.spine ||= this.model.getObjectByName('mixamorigSpine2');
+      if (this.spine) this.spine.rotation.x += this.shootT > 0 ? 0.18 : 0.08;
+    }
+    // the gun follows the right hand and points where the character faces
+    const g = this.guns[this.wkey];
+    if (g && this.hand) {
+      this.hand.getWorldPosition(_hv); this.root.worldToLocal(_hv);
+      g.position.set(_hv.x * 0.6, _hv.y + (this.shootT > 0 ? 0.25 : 0.12), _hv.z - 0.18);
+    }
+  }
   play(name, fade = 0.2) {
     const a = this.actions[name] || this.actions.Idle;
     if (!a || this.cur === a) return;
@@ -484,6 +544,17 @@ class Avatar {
   setWeapon(key) {
     if (!this.guns || this.wkey === key) return;
     this.wkey = key;
+    if (this.realistic) {
+      const gm = MODELS.guns[key];
+      if (gm && !this.guns[key]) {
+        const g = gm.scene.clone(true); g.scale.setScalar((WEAPONS[key].len * 0.8) / gm.size.x);
+        g.rotation.y = -Math.PI / 2; // barrel (-X) faces forward (-Z)
+        g.traverse((o) => { if (o.isMesh) o.castShadow = HQ; });
+        this.root.add(g); this.guns[key] = g;
+      }
+      for (const [k, o] of Object.entries(this.guns)) o.visible = k === key;
+      return;
+    }
     for (const [n, o] of Object.entries(this.guns)) o.visible = n === HAND_GUN[key];
   }
   buildBlocks(v) { // fallback if the 3D models could not load
@@ -524,11 +595,12 @@ class Avatar {
     this.speed = this.speed * 0.8 + (Math.hypot(p.x - ox, p.z - oz) / Math.max(dt, 1e-3)) * 0.2;
     this.chute.visible = !this.landed && this.alive;
     this.shootT -= dt;
+    if (this.realistic) { this.updateHuman(dt); this.chute.visible = !this.landed && this.alive; return; }
     if (this.mixer) {
+      if (this.hb) { this.hb.position.y = this.downed ? 0.3 : 0.78; this.hh.position.y = this.downed ? 0.35 : 1.58; }
       if (!this.alive) { this.play('Death', 0.1); this.deadT += dt; }
       else if (this.downed) this.play('Death', 0.15); // knocked down, waiting for revive
       else if (!this.landed) this.play('Jump_Idle');
-      if (this.hb) { this.hb.position.y = this.downed ? 0.3 : 0.78; this.hh.position.y = this.downed ? 0.35 : 1.58; }
       else if (this.shootT > 0) this.play(this.speed > 1.2 ? (this.actions.Run_Shoot ? 'Run_Shoot' : 'Run_Gun') : 'Idle_Shoot', 0.1);
       else this.play(this.speed > 1.2 ? 'Run_Gun' : 'Idle');
       if (this.cur && this.landed && this.alive) this.cur.timeScale = this.speed > 1.2 ? clamp(this.speed / 6, 0.6, 1.5) : 1;
@@ -1100,7 +1172,8 @@ function onMsg(m) {
         const cls = CKEYS[ci] || 'ogun';
         if (id === myId) { player.cls = cls; continue; }
         const a = new Avatar(id, name, !!human); a.cls = cls;
-        if (team === myTeam) { a.mate = true; a.root.add(nameTag(`${CLASSES[cls].icon} ${name}`)); }
+        if (team === myTeam) { a.mate = true; a.root.add(nameTag(`${CLASSES[cls].icon} ${name}`)); a.setTeamTint?.(0xd2f2d8); }
+        else if (m.mode === 'tdm') a.setTeamTint?.(0xf5c4c4);
         avatars.set(id, a);
       }
       for (const [id, type, x, y, z] of m.loot) addLoot(id, type, x, y, z);
