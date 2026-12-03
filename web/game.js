@@ -463,10 +463,10 @@ async function loadModels(onProgress) {
     const box = new THREE.Box3().setFromObject(g);
     MODELS.guns[k] = { scene: g, size: box.getSize(new THREE.Vector3()), min: box.min.clone(), max: box.max.clone() };
   });
-  const REAL = { rifle: 'rifle', m4: 'm4', lmg: 'lmg', smg: 'smg', uzi: 'uzi', shotgun: 'shotgun', dbarrel: 'dbarrel', sniper: 'sniper', dmr: 'dmr', pistol: 'pistol', deagle: 'deagle', rpg: 'rpg', knife: 'knife', dagger: 'knife', cutlass: 'cutlass' };
+  const REAL = { rifle: 'rifle', m4: 'm4', lmg: 'lmg', smg: 'smg', uzi: 'uzi', shotgun: 'shotgun', dbarrel: 'dbarrel', sniper: 'sniper', dmr: 'dmr', pistol: 'pistol', deagle: 'deagle', rpg: 'rpg', knife: 'knife', dagger: 'knife', cutlass: 'cutlass', bottle: 'bottle', plank: 'plank' };
   await Promise.all(Object.keys(REAL).filter((k) => WEAPONS[k]).map(async (k) => { // real guns (Sketchfab, see web/models/CREDITS.txt)
     try {
-      const g = (await loader.loadAsync(`/models/w_${REAL[k]}.glb?v=2`)).scene;
+      const g = (await loader.loadAsync(`/models/w_${REAL[k]}.glb?v=3`)).scene;
       g.traverse((o) => { if (o.isMesh) { o.castShadow = HQ; if (o.material) o.material.envMapIntensity = 0.8; } });
       const box = new THREE.Box3().setFromObject(g);
       MODELS.guns['w_' + k] = { scene: g, size: box.getSize(new THREE.Vector3()), min: box.min.clone(), max: box.max.clone(), real: true };
@@ -852,6 +852,12 @@ function buildVMInner(def) {
     // where the hands hold this gun (gun-local units: length 1, muzzle at -0.5, stock at +0.5)
     const HOLD = { pistol: [[0.22, -0.32], [0.18, -0.36]], melee: [[0.38, 0], [0.38, 0]], launcher: [[0.05, -0.12], [-0.2, -0.1]], smg: [[0.12, -0.2], [-0.15, -0.12]] }[def.cat] || [[0.12, -0.14], [-0.2, -0.07]];
     for (const [i, [hx, hy]] of HOLD.entries()) { const m = new THREE.Object3D(); m.position.set(hx * gm.size.x, hy * gm.size.x, 0); g.add(m); vm.userData[i ? 'gripL' : 'gripR'] = m; }
+    if (def.melee && gm.real) { // CoD-style melee: right hand holds the grip, weapon raised up + in, left hand down out of the way
+      vm.remove(g); const piv = new THREE.Group(); piv.add(g); vm.add(piv);
+      g.position.set(0, 0, -0.38 * gm.size.x * s); // grip sits on the pivot
+      piv.position.set(-0.01, -0.02, 0.04); piv.rotation.set(0.7, 0.32, -0.38);
+      const lh = new THREE.Object3D(); lh.position.set(-0.32, -0.42, 0.12); vm.add(lh); vm.userData.gripL = lh;
+    }
     const skin = mat(0x5a3825, 0), sleeve = mat(0x4b5a2e, 0);
     if (gm.real) { vm.userData.noBoxHands = true; }
     if (!gm.real) { add(0.06, 0.07, 0.1, 0, -0.1, 0.06, skin);

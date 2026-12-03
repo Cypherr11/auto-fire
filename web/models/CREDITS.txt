@@ -24,3 +24,5 @@ redistributed as standalone assets).
 Older assets: Quaternius (CC0) toon soldiers + guns; three.js example models Soldier.glb and Michelle.glb (Mixamo).
 Textures: Poly Haven (CC0) — grey_plaster_02, red_brick, brushed_concrete, clay_roof_tiles, corrugated_iron,
 asphalt_02, forrest_ground_01, coast_sand_01.
+
+w_bottle.glb (broken bottle) and w_plank.glb (2by2 wood) — made for AUTO FIRE by tools/make_melee.py (procedural, no third-party assets).

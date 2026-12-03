@@ -256,3 +256,8 @@ None of tonight's pushes went live. https://autofire-naija.onrender.com still se
 - **Dragunov:** loose scope parts removed from the model; it uses the sniper scope when aiming.
 - **Running sideways:** 8-way blended movement (forward/back/left/right × walk/run), all clips kept in step, so strafing and diagonals look like CoD instead of snapping between clips.
 - **Phone HUD:** swap button gone (tap the weapon card to swap), heal/grenade/⚡ only appear when usable, ping/chat moved to the top bar.
+
+## v1.4.2 — real broken bottle + 2by2 wood
+- **Broken bottle:** green-glass beer bottle modelled in Blender (tools/make_melee.py): jagged dagger shards, torn red/cream label, gold foil on the neck, held by the neck.
+- **2by2 wood:** hardwood plank with real grain + a knot, end grain, black tape grip, rusty nails through the hitting end, splintered tip.
+- **Melee hold (all melee, knife too):** right hand on the grip with the weapon raised up and in like CoD; the left hand stays out of the way instead of covering the weapon.
