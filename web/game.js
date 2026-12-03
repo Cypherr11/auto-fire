@@ -450,7 +450,7 @@ async function loadModels(onProgress) {
     MODELS.guns[k] = { scene: g, size: box.getSize(new THREE.Vector3()), min: box.min.clone(), max: box.max.clone() };
   });
   MODELS.ready = true;
-  if (S.preset !== 'low') {
+  { // full human characters on every device (phones too); shadows/effects still follow the graphics preset
     try {
       const g = await loader.loadAsync('/models/human.glb');
       const clips = {}; for (const c of g.animations) clips[c.name] = c;
@@ -731,6 +731,10 @@ function buildVMInner(def) {
     g.position.set(0, -0.02, 0.05);
     vm.add(g);
     muzzleZ = gm.min.x * s + 0.02;
+    // iron sights: rear notch + front post on top of the gun, so ADS looks down the sights
+    const top = gm.max.y * s - 0.02, rearZ = gm.max.x * s - 0.06, dk = mat(0x111111, 0.6);
+    if (player.att?.scope) { add(0.05, 0.045, 0.09, 0, top + 0.03, rearZ - 0.12, dk); const dot = add(0.006, 0.006, 0.004, 0, top + 0.035, rearZ - 0.165, new THREE.MeshBasicMaterial({ color: 0xff2020, depthTest: false })); dot.renderOrder = 1001; vm.userData.sightY = top + 0.035; vm.userData.sightZ = rearZ - 0.12; }
+    else { add(0.012, 0.022, 0.012, -0.011, top + 0.011, rearZ, dk); add(0.012, 0.022, 0.012, 0.011, top + 0.011, rearZ, dk); add(0.006, 0.026, 0.008, 0, top + 0.013, muzzleZ + 0.07, dk); const tip = add(0.006, 0.006, 0.006, 0, top + 0.026, muzzleZ + 0.07, new THREE.MeshBasicMaterial({ color: 0x9dff6a, depthTest: false })); tip.renderOrder = 1001; vm.userData.sightY = top + 0.02; vm.userData.sightZ = rearZ; }
     const skin = mat(0x5a3825, 0), sleeve = mat(0x4b5a2e, 0);
     add(0.06, 0.07, 0.1, 0, -0.1, 0.06, skin);
     const fore = add(0.07, 0.07, 0.3, 0.02, -0.14, 0.24, sleeve); fore.rotation.x = 0.35;
@@ -739,6 +743,7 @@ function buildVMInner(def) {
     add(0.055, 0.08, L, 0, 0, -L / 2, body);
     add(0.025, 0.025, 0.18, 0, 0.015, -L - 0.08, dark);
     add(0.045, 0.1, 0.05, 0, -0.08, -0.06, dark);
+    vm.userData.sightY = 0.045; vm.userData.sightZ = 0;
   }
   vmFlash = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd36b, depthTest: false }));
   vmFlash.renderOrder = 1000; vmFlash.position.set(0, 0.03, muzzleZ); vmFlash.visible = false; vm.add(vmFlash);
@@ -1173,7 +1178,7 @@ function updateHUD(dt) {
   const driving = myVeh && mySeat === 0;
   const sniping = player.ads && w.def.cat === 'sniper' && !driving;
   $('scope').classList.toggle('hidden', !sniping);
-  $('crosshair').style.opacity = driving || spectating ? 0 : player.ads ? 0.3 : 1;
+  $('crosshair').style.opacity = driving || spectating || player.ads ? 0 : 1; // aiming uses the gun's own sights
   vm.visible = !(S.tpp && !player.ads) && !sniping && player.landed && !driving && !spectating && player.alive && !player.downed && !reviveTarget;
   // knocked down / revive
   $('downedUI').classList.toggle('hidden', !player.downed || !player.alive);
@@ -1770,7 +1775,7 @@ function gotLoot(type, id) {
     }
     pendingSwap = 0;
   } else if (type === 'ammo') { for (const s of player.slots) if (s) s.reserve += s.def.mag * 2; toast('Ammo +', '', 0.9); sfx('pickup'); }
-  else if (ATTACH[type]) { (player.att ||= {})[type] = true; toast(`${ATTACH[type].icon} ${ATTACH[type].name} — ${ATTACH[type].desc}`, 'gold', 2); sfx('armor'); }
+  else if (ATTACH[type]) { (player.att ||= {})[type] = true; if (type === 'scope' && player.slots[player.cur]) buildVM(player.slots[player.cur].def); toast(`${ATTACH[type].icon} ${ATTACH[type].name} — ${ATTACH[type].desc}`, 'gold', 2); sfx('armor'); }
   else if (type === 'box') { sfx('pickup'); }
   else if (THROWABLES[type]) { player.nades ||= { frag: 0, molotov: 0 }; player.nades[type] = Math.min(3, player.nades[type] + 1); toast(`${THROWABLES[type].icon} ${THROWABLES[type].name} +1`, '', 1); sfx('pickup'); }
   else if (type === 'medkit') { player.meds = Math.min(5, (player.meds || 0) + 1); toast(`Agbo +1 🌿 (${isTouch ? 'tap ➕' : 'press ' + K.heal.replace('Key', '')} to heal)`, '', 1.4); sfx('pickup'); }
@@ -1801,7 +1806,7 @@ function playerPickups() {
   $('bGrab').classList.toggle('hidden', !nearWeapon);
 }
 
-let camH = 1.6, myAv = null;
+let camH = 1.6, myAv = null, vmAds = 0;
 const _tp = new THREE.Vector3(), _tp2 = new THREE.Vector3(), _tp3 = new THREE.Vector3();
 function updateMyAvatar(dt, show) { // your own character, only drawn in third person
   if (!show) { if (myAv) myAv.root.visible = false; return; }
@@ -1945,7 +1950,8 @@ function updatePlayer(dt) {
   if (player.moving && player.onGround && !myVeh) bobT += dt * (sprint ? 13 : 9);
   vmKick = Math.max(0, vmKick - dt * 9);
   const ads = player.ads ? 1 : 0;
-  vm.position.set(0.17 * (1 - ads) + Math.sin(bobT) * 0.01, -0.16 + ads * 0.06 + Math.abs(Math.cos(bobT)) * 0.008, -0.3 + vmKick * 0.05);
+  vmAds += (ads - vmAds) * Math.min(1, dt * 12); const A = vmAds, sgY = (vm.userData.sightY ?? 0.04) * 0.8, sgZ = (vm.userData.sightZ ?? 0) * 0.8; // slide the sights to the screen centre
+  vm.position.set((0.17 + Math.sin(bobT) * 0.01) * (1 - A), (-0.16 + Math.abs(Math.cos(bobT)) * 0.008) * (1 - A) - sgY * A, -0.3 * (1 - A) + (-0.2 - sgZ) * A + vmKick * 0.05 * (1 - A * 0.6));
   vm.rotation.x = vmKick * 0.12;
 }
 function spectateCamera(dt) {
