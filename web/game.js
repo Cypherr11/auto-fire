@@ -463,9 +463,25 @@ async function loadModels(onProgress) {
     const box = new THREE.Box3().setFromObject(g);
     MODELS.guns[k] = { scene: g, size: box.getSize(new THREE.Vector3()), min: box.min.clone(), max: box.max.clone() };
   });
+  const REAL = { rifle: 'rifle', m4: 'm4', lmg: 'lmg', smg: 'smg', uzi: 'uzi', shotgun: 'shotgun', dbarrel: 'dbarrel', sniper: 'sniper', dmr: 'dmr', pistol: 'pistol', deagle: 'deagle', rpg: 'rpg', knife: 'knife', dagger: 'knife', cutlass: 'cutlass' };
+  await Promise.all(Object.keys(REAL).filter((k) => WEAPONS[k]).map(async (k) => { // real guns (Sketchfab, see web/models/CREDITS.txt)
+    try {
+      const g = (await loader.loadAsync(`/models/w_${REAL[k]}.glb?v=1`)).scene;
+      g.traverse((o) => { if (o.isMesh) { o.castShadow = HQ; if (o.material) o.material.envMapIntensity = 0.8; } });
+      const box = new THREE.Box3().setFromObject(g);
+      MODELS.guns['w_' + k] = { scene: g, size: box.getSize(new THREE.Vector3()), min: box.min.clone(), max: box.max.clone(), real: true };
+      WEAPONS[k].model = 'w_' + k;
+    } catch (err) { console.warn('gun model', k, err); }
+  }));
   MODELS.ready = true;
   { // full human characters on every device (phones too); shadows/effects still follow the graphics preset
     try {
+      try { // realistic Mixamo operators (converted with tools/convert_characters.py) + one shared animation library
+        const [an, ...ops] = await Promise.all(['anims', 'op_swat', 'op_swat_guy', 'op_steve', 'op_gas_mask'].map((f) => loader.loadAsync(`/models/${f}.glb`)));
+        MODELS.clips = {}; for (const c of an.animations) MODELS.clips[c.name] = c;
+        MODELS.ops = ops.map((g) => g.scene);
+      } catch (err) { console.warn('operators failed to load; using the older soldier', err); }
+      if (MODELS.ops) return; // the older three.js soldiers are only a fallback (saves 5 MB)
       const g = await loader.loadAsync('/models/human.glb');
       const clips = {}; for (const c of g.animations) clips[c.name] = c;
       MODELS.human = { scene: g.scene, clips };
@@ -482,6 +498,7 @@ async function loadModels(onProgress) {
 
 const HITBOX_M = new THREE.MeshBasicMaterial({ visible: false });
 const HUMAN_TINT = [0xffffff, 0xe8d3b0, 0xc9d6c0, 0xd8c4c4, 0xbfc9d9, 0xd9d0b8]; // subtle uniform variations
+const _tintC = new THREE.Color();
 const _hv = new THREE.Vector3(), _ad = new THREE.Vector3(), _ba = new THREE.Vector3(), _bb = new THREE.Vector3(), _bq = new THREE.Quaternion(), _bq2 = new THREE.Quaternion(), _bq3 = new THREE.Quaternion();
 function aimBone(bone, child, dir) { // rotate a bone so its child sits in world direction 'dir'
   bone.getWorldPosition(_ba); child.getWorldPosition(_bb); _bb.sub(_ba).normalize();
@@ -496,7 +513,7 @@ class Avatar {
     const v = id * 7919;
     this.root = new THREE.Group();
     this.body = new THREE.Group(); this.root.add(this.body);
-    if (MODELS.human) this.buildHuman(v); else if (MODELS.ready) this.buildModel(v); else this.buildBlocks(v);
+    if (MODELS.ops || MODELS.human) this.buildHuman(v); else if (MODELS.ready) this.buildModel(v); else this.buildBlocks(v);
     this.chute = new THREE.Mesh(G.chute, std(CANOPY[v % CANOPY.length], { side: THREE.DoubleSide })); this.chute.position.y = 5; this.root.add(this.chute);
     scene.add(this.root);
   }
@@ -536,9 +553,11 @@ class Avatar {
     this.body.add(hb, hh); this.hits.push(hb, hh); this.hb = hb; this.hh = hh;
     this.animAcc = 0;
   }
-  buildHuman(v) { // realistic rigged soldier (three.js example model), uniform tinted per avatar
-    const alt = !!MODELS.human2 && this.id % 2 === 1;
-    const model = cloneSkinned(alt ? MODELS.human2.scene : MODELS.human.scene);
+  buildHuman(v) { // realistic rigged soldier, uniform tinted per avatar
+    const alt = !MODELS.ops && !!MODELS.human2 && this.id % 2 === 1;
+    if (MODELS.ops) { this.op = true; this.opIndex = this.id % MODELS.ops.length; }
+    const model = cloneSkinned(MODELS.ops ? MODELS.ops[this.opIndex] : alt ? MODELS.human2.scene : MODELS.human.scene);
+    if (MODELS.ops) model.rotation.y = Math.PI; // Mixamo faces +Z
     if (alt) { model.scale.multiplyScalar(MODELS.human2.scale); model.rotation.y = Math.PI; this.alt = true; } // she faces +Z
     const tint = HUMAN_TINT[v % HUMAN_TINT.length];
     const cache = new Map();
@@ -546,14 +565,15 @@ class Avatar {
       if (o.isBone) { if (o.name === 'mixamorigRightHand') this.hand = o; else if (/^mixamorig(Right|Left)(Arm|ForeArm|Hand|UpLeg|Leg|Foot)$/.test(o.name)) (this.bones ||= {})[o.name.slice(9)] = o; }
       if (!o.isMesh) return;
       o.castShadow = HQ; o.frustumCulled = false;
-      if (!cache.has(o.material)) { const c = o.material.clone(); if (!/visor/i.test(c.name) && !this.alt) c.color.setHex(tint); cache.set(o.material, c); }
+      if (!cache.has(o.material)) { const c = o.material.clone(); if (!/visor/i.test(c.name) && !this.alt && !this.op) c.color.setHex(tint); cache.set(o.material, c); }
       o.material = cache.get(o.material);
     });
     this.tintMats = [...cache.values()].filter((m) => !/visor/i.test(m.name));
     this.realistic = true; this.model = model; this.body.add(model);
     this.mixer = new THREE.AnimationMixer(model); this.actions = {};
-    for (const [n, c] of Object.entries(this.alt ? MODELS.human2.clips : MODELS.human.clips)) if (n !== 'TPose') this.actions[n] = this.mixer.clipAction(c);
-    this.play('Idle', 0);
+    for (const [n, c] of Object.entries(this.op ? MODELS.clips : this.alt ? MODELS.human2.clips : MODELS.human.clips)) if (n !== 'TPose') this.actions[n] = this.mixer.clipAction(c);
+    for (const n of ['death', 'death_back', 'jump_up', 'jump_down', 'throw', 'hit']) if (this.actions[n]) { this.actions[n].setLoop(THREE.LoopOnce, 1); this.actions[n].clampWhenFinished = true; }
+    this.play(this.op ? 'idle' : 'Idle', 0);
     this.guns = {}; this.setWeapon('pistol');
     const hb = new THREE.Mesh(HB_BODY, HITBOX_M); hb.position.y = 0.78; hb.userData = { av: this, head: false };
     const hh = new THREE.Mesh(HB_HEAD, HITBOX_M); hh.position.y = 1.58; hh.userData = { av: this, head: true };
@@ -578,9 +598,40 @@ class Avatar {
     aimBone(b.LeftUpLeg, b.LeftLeg, dir(0.9, -0.12, -0.45)); aimBone(b.LeftLeg, b.LeftFoot, dir(-0.25, -0.05, -1));
     aimBone(b.RightUpLeg, b.RightLeg, dir(0.55, 0.15, -0.8)); aimBone(b.RightLeg, b.RightFoot, dir(-0.7, 0.05, -0.7));
   }
-  setTeamTint(hex) { if (this.tintMats) for (const m of this.tintMats) m.color.setHex(hex); }
+  setTeamTint(hex) { if (this.tintMats) for (const m of this.tintMats) { if (this.op) m.color.set(0xffffff).lerp(_tintC.setHex(hex), 0.45); else m.color.setHex(hex); } }
+  opClip() { // which Mixamo clip fits what this player is doing right now
+    if (!this.alive) return this.deathClip ||= Math.random() < 0.5 ? 'death' : 'death_back';
+    if (this.downed) return 'prone';
+    if (!this.landed) return 'jump_loop';
+    const sp = this.speed, st = this.stance || 0, pistol = this.wkey === 'pistol' || this.wkey === 'deagle';
+    if (st === 2) return sp > 0.5 ? 'crawl' : 'prone';
+    if (st === 1) return sp > 5 ? 'slide' : sp > 0.5 ? 'crouch_walk' : this.shootT > 0 ? 'crouch_aim' : 'crouch';
+    if (sp > 6.6) return 'sprint';
+    if (sp > 0.6) {
+      if (pistol) return sp > 3.2 ? 'pistol_run' : 'pistol_walk';
+      const yaw = this.root.rotation.y, fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+      const f = (this.mvx * fx + this.mvz * fz), r = (this.mvx * rx + this.mvz * rz), base = sp > 3.2 ? 'run' : 'walk';
+      return Math.abs(f) >= Math.abs(r) ? (f >= 0 ? base : base + '_back') : r > 0 ? base + '_right' : base + '_left';
+    }
+    if (pistol) return 'pistol_idle';
+    return this.shootT > 0 ? 'fire' : this.shootT > -3 ? 'aim' : 'idle';
+  }
   updateHuman(dt) {
     const p = this.root.position;
+    if (this.op) { // Mixamo operator: real animations for every state
+      if (this.alive) this.deathClip = null;
+      const clip = this.opClip(); this.play(clip, clip === 'fire' ? 0.08 : 0.2);
+      if (this.cur) this.cur.timeScale = /run|walk|sprint|crawl/.test(clip) ? clamp(this.speed / (clip.startsWith('sprint') ? 8 : clip.startsWith('run') || clip === 'pistol_run' ? 5.5 : clip === 'crawl' ? 1.6 : 2.2), 0.6, 1.6) : 1;
+      const low = !this.alive || this.downed || this.stance === 2, crouch = this.stance === 1;
+      this.hb.position.y = low ? 0.3 : crouch ? 0.6 : 0.78; this.hh.position.y = low ? 0.35 : crouch ? 1.15 : 1.58;
+      if (!this.alive) { this.deadT += dt; if (this.deadT > 12) this.root.visible = false; } else this.deadT = 0;
+      const far = Math.hypot(p.x - player.pos.x, p.z - player.pos.z) > 90;
+      this.animAcc += dt;
+      if (!far || this.animAcc > 0.1) { this.mixer.update(this.animAcc); this.animAcc = 0; }
+      const g = this.guns[this.wkey];
+      if (g && this.hand) { g.visible = this.alive && !this.downed; this.hand.getWorldPosition(_hv); this.root.worldToLocal(_hv); const L = (WEAPONS[this.wkey]?.len || 0.6) * 0.8; g.position.set(_hv.x, _hv.y + L * 0.06, _hv.z - L * 0.18); }
+      return;
+    }
     if (!this.alive || this.downed) { // procedural fall (death / knocked down)
       if (!this.alive) this.deadT += dt; else this.deadT = Math.min(this.deadT + dt, 0.4);
       this.body.rotation.x = Math.max(-Math.PI / 2, -this.deadT * 5);
@@ -668,9 +719,10 @@ class Avatar {
     let dy = this.tyaw - this.root.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     this.root.rotation.y += dy * k;
     this.speed = this.speed * 0.8 + (Math.hypot(p.x - ox, p.z - oz) / Math.max(dt, 1e-3)) * 0.2;
+    this.mvx = (this.mvx || 0) * 0.8 + ((p.x - ox) / Math.max(dt, 1e-3)) * 0.2; this.mvz = (this.mvz || 0) * 0.8 + ((p.z - oz) / Math.max(dt, 1e-3)) * 0.2;
     this.chute.visible = !this.landed && this.alive;
     this.shootT -= dt;
-    if (this.alive && !this.downed) { // crouch / prone pose (hitboxes are children of body, so they follow)
+    if (this.alive && !this.downed && !this.op) { // crouch / prone pose (hitboxes are children of body, so they follow)
       const st = this.stance || 0;
       this.body.scale.y = st === 1 && !this.realistic ? 0.68 : 1;
       if (this.realistic && st !== 2) this.body.position.y = st === 1 ? -0.32 : 0;
@@ -732,26 +784,36 @@ function skinVM() { // battle pass weapon skin tints the gun you hold
 function buildVM(def) { buildVMInner(def); skinVM(); }
 function buildVMInner(def) {
   while (vm.children.length) vm.remove(vm.children[0]);
+  vm.userData.gripR = vm.userData.gripL = null;
   const mat = (color, metal = 0.55) => new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: 0.4, depthTest: false, depthWrite: false });
   const add = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.renderOrder = 999; vm.add(o); return o; };
   const L = def.len * 0.7;
   let muzzleZ = -L - 0.22;
   const gm = MODELS.guns[def.model];
   if (gm) {
-    const g = vmify(gm.scene.clone(true));
+    const g = gm.real ? gm.scene.clone(true) : vmify(gm.scene.clone(true));
+    if (gm.real) g.traverse((o) => { if (o.isMesh) { o.renderOrder = 999; o.castShadow = false; } });
     const s = (def.len * 0.8) / gm.size.x;
     g.scale.setScalar(s);
     g.rotation.y = -Math.PI / 2; // model barrel points along -X -> turn it to face forward (-Z)
     g.position.set(0, -0.02, 0.05);
     vm.add(g);
     muzzleZ = gm.min.x * s + 0.02;
+    if (gm.real) { vm.userData.sightY = gm.max.y * s * 1.1; vm.userData.sightZ = gm.max.x * s * 0.6; // real gun: look along its own sights
+      if (player.att?.scope) { const dk = mat(0x111111, 0.6); add(0.04, 0.04, 0.09, 0, gm.max.y * s + 0.02, gm.max.x * s * 0.2, dk); const dot = add(0.006, 0.006, 0.004, 0, gm.max.y * s + 0.025, gm.max.x * s * 0.2 - 0.05, new THREE.MeshBasicMaterial({ color: 0xff2020, depthTest: false })); dot.renderOrder = 1001; vm.userData.sightY = gm.max.y * s + 0.025; }
+    } else {
     // iron sights: rear notch + front post on top of the gun, so ADS looks down the sights
     const top = gm.max.y * s - 0.02, rearZ = gm.max.x * s - 0.06, dk = mat(0x111111, 0.6);
     if (player.att?.scope) { add(0.05, 0.045, 0.09, 0, top + 0.03, rearZ - 0.12, dk); const dot = add(0.006, 0.006, 0.004, 0, top + 0.035, rearZ - 0.165, new THREE.MeshBasicMaterial({ color: 0xff2020, depthTest: false })); dot.renderOrder = 1001; vm.userData.sightY = top + 0.035; vm.userData.sightZ = rearZ - 0.12; }
     else { add(0.012, 0.022, 0.012, -0.011, top + 0.011, rearZ, dk); add(0.012, 0.022, 0.012, 0.011, top + 0.011, rearZ, dk); add(0.006, 0.026, 0.008, 0, top + 0.013, muzzleZ + 0.07, dk); const tip = add(0.006, 0.006, 0.006, 0, top + 0.026, muzzleZ + 0.07, new THREE.MeshBasicMaterial({ color: 0x9dff6a, depthTest: false })); tip.renderOrder = 1001; vm.userData.sightY = top + 0.02; vm.userData.sightZ = rearZ; }
+    }
+    // where the hands hold this gun (gun-local units: length 1, muzzle at -0.5, stock at +0.5)
+    const HOLD = { pistol: [[0.22, -0.32], [0.18, -0.36]], melee: [[0.38, 0], [0.38, 0]], launcher: [[0.05, -0.12], [-0.2, -0.1]], smg: [[0.12, -0.2], [-0.15, -0.12]] }[def.cat] || [[0.12, -0.14], [-0.2, -0.07]];
+    for (const [i, [hx, hy]] of HOLD.entries()) { const m = new THREE.Object3D(); m.position.set(hx * gm.size.x, hy * gm.size.x, 0); g.add(m); vm.userData[i ? 'gripL' : 'gripR'] = m; }
     const skin = mat(0x5a3825, 0), sleeve = mat(0x4b5a2e, 0);
-    add(0.06, 0.07, 0.1, 0, -0.1, 0.06, skin);
-    const fore = add(0.07, 0.07, 0.3, 0.02, -0.14, 0.24, sleeve); fore.rotation.x = 0.35;
+    if (gm.real) { vm.userData.noBoxHands = true; }
+    if (!gm.real) { add(0.06, 0.07, 0.1, 0, -0.1, 0.06, skin);
+    const fore = add(0.07, 0.07, 0.3, 0.02, -0.14, 0.24, sleeve); fore.rotation.x = 0.35; }
   } else {
     const body = mat(def.color, 0.35), dark = mat(0x1a1a1a);
     add(0.055, 0.08, L, 0, 0, -L / 2, body);
@@ -1824,6 +1886,48 @@ function playerPickups() {
 
 let camH = 1.6, myAv = null, vmAds = 0, camY = 0;
 const _tp = new THREE.Vector3(), _tp2 = new THREE.Vector3(), _tp3 = new THREE.Vector3();
+let fpRig = null, fpEye = null;
+const FP_OFF = [0.06, -0.12, 0.08];
+function ikArm(up, low, hand, target, pole) { // two-bone IK: shoulder->elbow->hand reaches 'target', elbow bends towards 'pole'
+  up.getWorldPosition(_ikS); low.getWorldPosition(_ikE); hand.getWorldPosition(_ikH);
+  const a = _ikS.distanceTo(_ikE), b = _ikE.distanceTo(_ikH);
+  _ikD.copy(target).sub(_ikS); const d = clamp(_ikD.length(), 0.05, a + b - 0.002); _ikD.normalize();
+  const along = (a * a - b * b + d * d) / (2 * d), h = Math.sqrt(Math.max(0, a * a - along * along));
+  _ikP.copy(pole).sub(_ikS); _ikP.addScaledVector(_ikD, -_ikP.dot(_ikD)).normalize();
+  _ikE.copy(_ikS).addScaledVector(_ikD, along).addScaledVector(_ikP, h);
+  aimBone(up, low, _ikT.copy(_ikE).sub(_ikS).normalize());
+  aimBone(low, hand, _ikT.copy(target).sub(_ikE).normalize());
+}
+const _ikS = new THREE.Vector3(), _ikE = new THREE.Vector3(), _ikH = new THREE.Vector3(), _ikD = new THREE.Vector3(), _ikP = new THREE.Vector3(), _ikT = new THREE.Vector3(), _ikT2 = new THREE.Vector3(), _ikT3 = new THREE.Vector3();
+function updateFpArms(dt) { // CoD-style hands: your soldier's arms (attached to the camera) holding the real gun
+  const use = MODELS.ops && !S.tpp && player.alive && !player.downed && !myVeh && player.landed && state === 'playing' && !spectating && vm.userData.gripR && vm.visible;
+  if (!use) { if (fpRig) fpRig.root.visible = false; return false; }
+  if (!fpRig) {
+    const root = new THREE.Group(), model = cloneSkinned(MODELS.ops[(myId || 1) % MODELS.ops.length]); model.rotation.y = Math.PI; root.add(model); camera.add(root);
+    model.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; o.renderOrder = 998; } });
+    const mixer = new THREE.AnimationMixer(model); mixer.clipAction(MODELS.clips.aim).play(); // fingers + shoulders from the real aiming animation
+    const B = (n) => model.getObjectByName('mixamorig' + n);
+    fpRig = window.__fpRig = { B, root, model, mixer, head: B('Head'), neck: B('Neck'), R: [B('RightArm'), B('RightForeArm'), B('RightHand')], L: [B('LeftArm'), B('LeftForeArm'), B('LeftHand')], legs: [B('LeftUpLeg'), B('RightUpLeg')] };
+  }
+  const R = fpRig; R.root.visible = true;
+  R.mixer.update(dt);
+  for (const b of [R.head, R.neck, ...R.legs]) if (b) b.scale.setScalar(0.001); // you never see your own head or legs
+  // put the soldier so his eyes are at the camera
+  R.root.position.set(0, 0, 0); R.root.updateMatrixWorld(true);
+  R.head.getWorldPosition(_ikT2); camera.worldToLocal(_ikT2);
+  const off = window.__fpOff || FP_OFF; // body sits behind/below the eye so only the arms reach into view
+  R.root.position.set(-_ikT2.x + off[0], -_ikT2.y + off[1], -_ikT2.z + off[2]); R.root.updateMatrixWorld(true);
+  // reach for the gun
+  vm.updateMatrixWorld(true);
+  vm.userData.gripR.getWorldPosition(_ikT3);
+  _ikT2.set(0.35, -0.6, 0.1); camera.localToWorld(_ikT2); ikArm(R.R[0], R.R[1], R.R[2], _ikT3, _ikT2); // right elbow down + out
+  vm.userData.gripL.getWorldPosition(_ikT3);
+  _ikT2.set(-0.45, -0.6, -0.1); camera.localToWorld(_ikT2); ikArm(R.L[0], R.L[1], R.L[2], _ikT3, _ikT2); // left elbow down + out
+  R.model.traverse((o) => { if (o.isBone && /LeftHand(Index|Middle|Ring|Pinky)[123]$/.test(o.name)) o.rotation.x += 0.9; }); // close the left hand around the handguard
+  R.L[2].rotateZ(1.2);
+  if (window.__fpHook) window.__fpHook(R);
+  return true;
+}
 function updateMyAvatar(dt, show) { // your own character, only drawn in third person
   if (!show) { if (myAv) myAv.root.visible = false; return; }
   if (!myAv) {
@@ -1963,6 +2067,7 @@ function updatePlayer(dt) {
     camera.position.copy(_tp2);
   }
   updateMyAvatar(dt, tpp);
+  if (!tpp) updateFpArms(dt);
   const targetFov = player.ads ? w.def.zoom * S.fov / 75 * (player.att?.scope && w.def.cat !== 'sniper' ? 0.8 : 1) : S.fov;
   if (Math.abs(camera.fov - targetFov) > 0.1) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix(); }
   if (player.moving && player.onGround && !myVeh) bobT += dt * (sprint ? 13 : 9);

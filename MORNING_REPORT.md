@@ -238,3 +238,15 @@ None of tonight's pushes went live. https://autofire-naija.onrender.com still se
   - Smoothed camera on steps and slopes.
   - Slightly larger hitboxes; loot pickup radius 2.3 m.
 - **Next:** realistic soldiers, guns and FP arms from the owner's downloads (see ASSETS_TODO.md).
+
+## v1.4 (3 Dec) — real soldiers, real guns, first-person hands
+- **Soldiers:** 4 Mixamo operators (Swat, Swat Guy, Steve, Gas Mask) replace the older models. They were downloaded with the owner's Mixamo login and converted with `tools/convert_characters.py`: about 9–12K polygons, 512 px textures, roughly 1 MB each.
+- **Animations:** one shared 29-clip library (`anims.glb`, 1.5 MB), with a state machine choosing the clip:
+  - idle, aim, fire, reload
+  - walk, run and sprint in four directions
+  - crouch, crouch-walk, slide, prone, crawl
+  - jump, two deaths, hit reaction
+  - pistol idle, walk and run
+- **Real guns:** 14 Sketchfab CC-BY models (credits in `web/models/CREDITS.txt`), converted with `tools/convert_guns.py`: muzzle -X, up +Y, 512 px textures. They appear in first person, in other players' hands and as loot.
+- **First-person hands:** your soldier's real arms are attached to the camera and reach the gun with two-bone IK (right hand on the grip, left hand closed on the handguard), in hip-fire and ADS.
+- **Downloads:** raw files live in `assets_in/` (gitignored). The leftover `assets_in/anims/pistol/` holds an accidental copy of the owner's porcelain-tiles zip; the original is safe in Downloads. Delete the folder.

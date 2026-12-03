@@ -1,0 +1,26 @@
+AUTO FIRE — 3D model credits
+
+Weapons (Sketchfab, Creative Commons Attribution 4.0 — https://creativecommons.org/licenses/by/4.0/):
+- "Low-Poly AKM" by TastyTony — https://sketchfab.com/3d-models/849b7cdf8622487485febc40db89e734  (in game: Lagos-47)
+- "Low-Poly M4a1" by TastyTony — https://sketchfab.com/3d-models/8cab1cbeb82c4396a154f9fc8771417b  (Eko M4)
+- "Low-Poly RPK" by TastyTony — https://sketchfab.com/3d-models/acdc6fe399514c41aa4130f8044875fb  (Agbada LMG)
+- "Low-Poly HK MP5" by TastyTony — https://sketchfab.com/3d-models/80980f757c2c463ebc73460a31611652  (Okada SMG)
+- "Low-Poly IMI Uzi" by TastyTony — https://sketchfab.com/3d-models/d9f0070b3c924caf8fe47e41881389f0  (Area Boy Uzi)
+- "Low-Poly Remington 870" by TastyTony — https://sketchfab.com/3d-models/8766498ce778479aa03c3b6078937510  (Naija Pump)
+- "Low-Poly Fox Sterlingworth Philly" by TastyTony — https://sketchfab.com/3d-models/74fe0453d43e4569a2f7e615fdaa99d7  (Double Wahala)
+- "Low-Poly L115A3" by TastyTony — https://sketchfab.com/3d-models/a795adf5f8dd4a2294210d427cbb0e58  (Long Bridge)
+- "Low-Poly SVD Dragunov" by TastyTony — https://sketchfab.com/3d-models/fe40c5c2696441bc8696ed042056709e  (Third Mainland DMR)
+- "Beretta Pistol" by TORI106 — https://sketchfab.com/3d-models/f4dd70e419554f969e1b15fd2275ff55  (Eko 9)
+- "Low-Poly Desert Eagle" by TastyTony — https://sketchfab.com/3d-models/b81da261345f4462b2c4412352162287  (Oga Deagle)
+- "Low-Poly RPG-7" by TastyTony — https://sketchfab.com/3d-models/5243ac034391491f9a47f797ea212afe  (Oyinbo RPG)
+- "Combat Knife" by OverLord (San.Dro) — https://sketchfab.com/3d-models/48e00da7aeb94530a5d0e0c3d58ca274  (Kitchen Knife)
+- "Machete" by Pedro Belthori — https://sketchfab.com/3d-models/6c92ee0cb2214bebabc294bf1af4e00a  (Cutlass)
+Changes: converted, re-oriented, textures resized and meshes optimized for the game.
+
+Characters + animations: Adobe Mixamo (https://www.mixamo.com) — Swat, Swat Guy, Steve, Gas Mask; Pro Rifle Pack,
+Pistol/Handgun Locomotion Pack and single animations. Used under the Mixamo terms (free to use in games; not
+redistributed as standalone assets).
+
+Older assets: Quaternius (CC0) toon soldiers + guns; three.js example models Soldier.glb and Michelle.glb (Mixamo).
+Textures: Poly Haven (CC0) — grey_plaster_02, red_brick, brushed_concrete, clay_roof_tiles, corrugated_iron,
+asphalt_02, forrest_ground_01, coast_sand_01.
