@@ -52,7 +52,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 $('game').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(S.fov, innerWidth / innerHeight, 0.08, 2000);
+const camera = new THREE.PerspectiveCamera(S.fov, innerWidth / innerHeight, 0.04, 2000);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
@@ -466,7 +466,7 @@ async function loadModels(onProgress) {
   const REAL = { rifle: 'rifle', m4: 'm4', lmg: 'lmg', smg: 'smg', uzi: 'uzi', shotgun: 'shotgun', dbarrel: 'dbarrel', sniper: 'sniper', dmr: 'dmr', pistol: 'pistol', deagle: 'deagle', rpg: 'rpg', knife: 'knife', dagger: 'knife', cutlass: 'cutlass' };
   await Promise.all(Object.keys(REAL).filter((k) => WEAPONS[k]).map(async (k) => { // real guns (Sketchfab, see web/models/CREDITS.txt)
     try {
-      const g = (await loader.loadAsync(`/models/w_${REAL[k]}.glb?v=1`)).scene;
+      const g = (await loader.loadAsync(`/models/w_${REAL[k]}.glb?v=2`)).scene;
       g.traverse((o) => { if (o.isMesh) { o.castShadow = HQ; if (o.material) o.material.envMapIntensity = 0.8; } });
       const box = new THREE.Box3().setFromObject(g);
       MODELS.guns['w_' + k] = { scene: g, size: box.getSize(new THREE.Vector3()), min: box.min.clone(), max: box.max.clone(), real: true };
@@ -608,10 +608,11 @@ class Avatar {
     if (st === 1) return sp > 5 ? 'slide' : sp > 0.5 ? 'crouch_walk' : this.shootT > 0 ? 'crouch_aim' : 'crouch';
     if (sp > 6.6) return 'sprint';
     if (sp > 0.6) {
-      if (pistol) return sp > 3.2 ? 'pistol_run' : 'pistol_walk';
       const yaw = this.root.rotation.y, fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
-      const f = (this.mvx * fx + this.mvz * fz), r = (this.mvx * rx + this.mvz * rz), base = sp > 3.2 ? 'run' : 'walk';
-      return Math.abs(f) >= Math.abs(r) ? (f >= 0 ? base : base + '_back') : r > 0 ? base + '_right' : base + '_left';
+      const [vx, vz] = this.vel || [this.mvx || 0, this.mvz || 0], vl = Math.hypot(vx, vz) || 1;
+      let f = (vx * fx + vz * fz) / vl, r = (vx * rx + vz * rz) / vl; if (Math.abs(f) + Math.abs(r) < 0.1) { f = 1; r = 0; }
+      if (pistol && f > 0.8) return sp > 3.2 ? 'pistol_run' : 'pistol_walk';
+      this.locoDir = [f, r]; return 'loco'; // CoD-style: blend forward/back/left/right walk + run clips by the real move direction
     }
     if (pistol) return 'pistol_idle';
     return this.shootT > 0 ? 'fire' : this.shootT > -3 ? 'aim' : 'idle';
@@ -620,8 +621,9 @@ class Avatar {
     const p = this.root.position;
     if (this.op) { // Mixamo operator: real animations for every state
       if (this.alive) this.deathClip = null;
-      const clip = this.opClip(); this.play(clip, clip === 'fire' ? 0.08 : 0.2);
-      if (this.cur) this.cur.timeScale = /run|walk|sprint|crawl/.test(clip) ? clamp(this.speed / (clip.startsWith('sprint') ? 8 : clip.startsWith('run') || clip === 'pistol_run' ? 5.5 : clip === 'crawl' ? 1.6 : 2.2), 0.6, 1.6) : 1;
+      const clip = this.opClip();
+      if (clip === 'loco') this.locomote(dt); else { if (this.lw) this.endLoco(); this.play(clip, clip === 'fire' ? 0.08 : 0.2); }
+      if (this.cur && clip !== 'loco') this.cur.timeScale = /run|walk|sprint|crawl/.test(clip) ? clamp(this.speed / (clip.startsWith('sprint') ? 8 : clip.startsWith('run') || clip === 'pistol_run' ? 5.5 : clip === 'crawl' ? 1.6 : 2.2), 0.6, 1.6) : 1;
       const low = !this.alive || this.downed || this.stance === 2, crouch = this.stance === 1;
       this.hb.position.y = low ? 0.3 : crouch ? 0.6 : 0.78; this.hh.position.y = low ? 0.35 : crouch ? 1.15 : 1.58;
       if (!this.alive) { this.deadT += dt; if (this.deadT > 12) this.root.visible = false; } else this.deadT = 0;
@@ -660,6 +662,23 @@ class Avatar {
       if (this.bones && this.speed < 3.5) g.position.copy(_hv); else g.position.set(_hv.x * 0.6, _hv.y + 0.12, _hv.z - 0.18);
     }
   }
+  locomote(dt) { // 8-way blend space: direction weights x walk/run weights, all clips kept in step so the feet never skate
+    if (this.cur) { this.cur.fadeOut(0.2); this.cur = null; }
+    const lw = this.lw ||= {}, [f, r] = this.locoDir, sp = this.speed;
+    const run = clamp((sp - 2.4) / 1.6, 0, 1), dir = { '': Math.max(0, f) ** 2, _back: Math.max(0, -f) ** 2, _right: Math.max(0, r) ** 2, _left: Math.max(0, -r) ** 2 };
+    const k = Math.min(1, dt * 10); let durW = 0, wSum = 0;
+    for (const base of ['walk', 'run']) for (const d in dir) {
+      const n = base + d, a = this.actions[n]; if (!a) continue;
+      const tw = dir[d] * (base === 'run' ? run : 1 - run); lw[n] = (lw[n] || 0) + (tw - (lw[n] || 0)) * k;
+      if (lw[n] > 0.01) { if (!a.isScheduled()) a.reset().play(); a.stopFading(); a.setEffectiveWeight(lw[n]); a.timeScale = 0; durW += a.getClip().duration * lw[n]; wSum += lw[n]; }
+      else if (a.isScheduled()) a.stop();
+    }
+    // one shared phase: speed decides the cadence (run clip ~5.5 m/s, walk ~2.2 m/s)
+    const rate = clamp(sp / (2.2 + run * 3.3), 0.6, 1.6) / Math.max(0.3, durW / Math.max(wSum, 1e-3));
+    this.locoPhase = ((this.locoPhase || 0) + dt * rate) % 1;
+    for (const n in lw) { const a = this.actions[n]; if (a && a.isScheduled()) a.time = this.locoPhase * a.getClip().duration; }
+  }
+  endLoco() { for (const n in this.lw) { const a = this.actions[n]; if (a && a.isScheduled()) { a.stopFading(); a.timeScale = 1; a.fadeOut(0.2); } } this.lw = null; }
   play(name, fade = 0.2) {
     const a = this.actions[name] || this.actions.Idle;
     if (!a || this.cur === a) return;
@@ -781,10 +800,16 @@ function skinVM() { // battle pass weapon skin tints the gun you hold
   const p = S.skin && PASS[S.skin - 1]; if (!p || passTier() < p.tier) return;
   vm.traverse((o) => { if (o.isMesh && o.material && o.material.color && o.renderOrder !== 1000) { o.material = o.material.clone(); o.material.color.lerp(new THREE.Color(p.value), 0.65); } });
 }
+const SIGHTS = { // [rear sight, front sight] = [[fraction from muzzle, height], ...] measured from each model's geometry
+  w_rifle: [[0.46, 0.170], [0.04, 0.169]], w_m4: [[0.66, 0.134], [0.18, 0.128]], w_lmg: [[0.56, 0.145], [0.03, 0.142]],
+  w_smg: [[0.57, 0.194], [0.07, 0.197]], w_uzi: [[0.48, 0.200], [0.24, 0.234]], w_shotgun: [[0.63, 0.111], [0.02, 0.115]],
+  w_dbarrel: [[0.54, 0.122], [0.01, 0.120]], w_dmr: [[0.65, 0.048], [0.09, -0.012]], w_pistol: [[0.57, 0.305], [0.08, 0.322]],
+  w_deagle: [[0.58, 0.262], [0.03, 0.277]], w_rpg: [[0.52, 0.101], [0.13, 0.090]], w_sniper: [[0.56, 0.066], [0.06, 0.061]],
+};
 function buildVM(def) { buildVMInner(def); skinVM(); }
 function buildVMInner(def) {
   while (vm.children.length) vm.remove(vm.children[0]);
-  vm.userData.gripR = vm.userData.gripL = null;
+  vm.userData.gripR = vm.userData.gripL = null; vm.userData.adsDist = 0.2; vm.userData.adsDot = false;
   const mat = (color, metal = 0.55) => new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: 0.4, depthTest: false, depthWrite: false });
   const add = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.renderOrder = 999; vm.add(o); return o; };
   const L = def.len * 0.7;
@@ -799,7 +824,24 @@ function buildVMInner(def) {
     g.position.set(0, -0.02, 0.05);
     vm.add(g);
     muzzleZ = gm.min.x * s + 0.02;
-    if (gm.real) { vm.userData.sightY = gm.max.y * s * 1.1; vm.userData.sightZ = gm.max.x * s * 0.6; // real gun: look along its own sights
+    const SG = gm.real && SIGHTS[def.model];
+    if (SG) { // level the sight line and remember where the rear sight is, so ADS puts your eye right behind it
+      vm.remove(g); const pivot = new THREE.Group(); pivot.add(g); vm.add(pivot);
+      const [[rf, ry], [ff, fy]] = SG, L = gm.size.x;
+      const rx = (rf - 0.5) * L, fx = (ff - 0.5) * L; // gun-local x (muzzle = -L/2)
+      const tilt = -Math.atan2((fy - ry) * L, (rx - fx)); pivot.rotation.x = tilt;
+      // rear sight in vm space: gun-local (rx, ry) -> rotation.y(-90deg) gives z = x*s, y = y*s, plus the gun offset, then the tilt
+      const yv = ry * L * s + g.position.y + 0.004, zv = rx * s + g.position.z;
+      vm.userData.sightY = yv * Math.cos(tilt) - zv * Math.sin(tilt); vm.userData.sightZ = yv * Math.sin(tilt) + zv * Math.cos(tilt);
+      vm.userData.adsDist = 0.19; vm.userData.adsDot = !player.att?.scope;
+      { // find the true top of the sights: the highest point of the gun straight down its centre line, in front of the rear sight
+        vm.updateMatrixWorld(true); const inv = vm.matrixWorld.clone().invert(), M = new THREE.Matrix4(), v = new THREE.Vector3(); let top = -1;
+        g.traverse((o) => { if (!o.isMesh) return; M.multiplyMatrices(inv, o.matrixWorld); const p = o.geometry.attributes.position;
+          for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(M); if (Math.abs(v.x) < 0.008 && v.z < vm.userData.sightZ + 0.01 && v.y > top) top = v.y; } });
+        if (top > -1 && Math.abs(top - vm.userData.sightY) < 0.05) vm.userData.sightY = top;
+      }
+      if (player.att?.scope) { const dk = mat(0x111111, 0.6); add(0.04, 0.04, 0.09, 0, vm.userData.sightY + 0.012, vm.userData.sightZ - 0.08, dk); const dot = add(0.006, 0.006, 0.004, 0, vm.userData.sightY + 0.016, vm.userData.sightZ - 0.125, new THREE.MeshBasicMaterial({ color: 0xff2020, depthTest: false })); dot.renderOrder = 1001; vm.userData.sightY += 0.016; }
+    } else if (gm.real) { vm.userData.sightY = gm.max.y * s * 1.1; vm.userData.sightZ = gm.max.x * s * 0.6; // real gun: look along its own sights
       if (player.att?.scope) { const dk = mat(0x111111, 0.6); add(0.04, 0.04, 0.09, 0, gm.max.y * s + 0.02, gm.max.x * s * 0.2, dk); const dot = add(0.006, 0.006, 0.004, 0, gm.max.y * s + 0.025, gm.max.x * s * 0.2 - 0.05, new THREE.MeshBasicMaterial({ color: 0xff2020, depthTest: false })); dot.renderOrder = 1001; vm.userData.sightY = gm.max.y * s + 0.025; }
     } else {
     // iron sights: rear notch + front post on top of the gun, so ADS looks down the sights
@@ -1228,8 +1270,10 @@ function updateHUD(dt) {
   setText('nadeTxt', `💣${player.nades?.frag || 0} 🔥${player.nades?.molotov || 0} ➕${player.meds || 0}`);
   $('bHeal').classList.toggle('dim', !(player.meds > 0) || player.hp >= 100);
   if (isTouch) {
-    badge('bHeal', player.meds || 0); badge('bNade', (player.nades?.frag || 0) + (player.nades?.molotov || 0));
-    const cd = Math.ceil(player.abCd || 0); $('bPower').classList.toggle('ready', cd <= 0); badge('bPower', cd > 0 ? cd + 's' : '');
+    const nn = (player.nades?.frag || 0) + (player.nades?.molotov || 0);
+    badge('bHeal', player.meds || 0); badge('bNade', nn);
+    $('bHeal').classList.toggle('gone', !(player.meds > 0) || player.hp >= 100); $('bNade').classList.toggle('gone', !nn); // only when you can use them
+    const cd = Math.ceil(player.abCd || 0); $('bPower').classList.toggle('ready', cd <= 0); badge('bPower', ''); $('bPower').classList.toggle('gone', cd > 0);
     const sprinting = Math.hypot(touchMove.x, touchMove.y) > 0.92 && player.moving && !player.stance;
     setStanceIcon(player.stance === 2 ? 'prone' : sprinting || player.slideT > 0 ? 'slide' : 'crouch');
     $('bCrouch').classList.toggle('on', !!player.stance || player.slideT > 0);
@@ -1284,7 +1328,7 @@ function updateHUD(dt) {
   $('bEnter').classList.toggle('hidden', !nv && !myVeh); $('bEnter').textContent = myVeh ? '🚪' : '🚐';
   $('bHorn').classList.toggle('hidden', !(driving && myVeh.type !== 'chopper'));
   $('bUp').classList.toggle('hidden', !(driving && myVeh.type === 'chopper')); $('bDown').classList.toggle('hidden', !(driving && myVeh.type === 'chopper'));
-  for (const id of ['bFire', 'bFire2', 'bAim', 'bReload', 'bSwap']) $(id).classList.toggle('hidden', !!driving);
+  for (const id of ['bFire', 'bFire2', 'bAim', 'bReload']) $(id).classList.toggle('hidden', !!driving);
   $('bJump').classList.toggle('hidden', !!myVeh);
   updateTeamPanel();
 }
@@ -1900,7 +1944,7 @@ function ikArm(up, low, hand, target, pole) { // two-bone IK: shoulder->elbow->h
 }
 const _ikS = new THREE.Vector3(), _ikE = new THREE.Vector3(), _ikH = new THREE.Vector3(), _ikD = new THREE.Vector3(), _ikP = new THREE.Vector3(), _ikT = new THREE.Vector3(), _ikT2 = new THREE.Vector3(), _ikT3 = new THREE.Vector3();
 function updateFpArms(dt) { // CoD-style hands: your soldier's arms (attached to the camera) holding the real gun
-  const use = MODELS.ops && !S.tpp && player.alive && !player.downed && !myVeh && player.landed && state === 'playing' && !spectating && vm.userData.gripR && vm.visible;
+  const use = MODELS.ops && (!S.tpp || player.ads) && player.alive && !player.downed && !myVeh && player.landed && state === 'playing' && !spectating && vm.userData.gripR && vm.visible;
   if (!use) { if (fpRig) fpRig.root.visible = false; return false; }
   if (!fpRig) {
     const root = new THREE.Group(), model = cloneSkinned(MODELS.ops[(myId || 1) % MODELS.ops.length]); model.rotation.y = Math.PI; root.add(model); camera.add(root);
@@ -1938,7 +1982,7 @@ function updateMyAvatar(dt, show) { // your own character, only drawn in third p
   myAv.root.visible = true; myAv.alive = true; myAv.downed = !!player.downed; myAv.stance = player.slideT > 0 ? 1 : player.stance || 0;
   myAv.snap(player.pos.x, player.pos.y, player.pos.z, player.yaw, true, player.landed, w ? w.key : 'pistol');
   myAv.root.position.set(player.pos.x, player.pos.y, player.pos.z); myAv.root.rotation.y = player.yaw; // no lag for yourself
-  myAv.speed = Math.hypot(player.mvx || 0, player.mvz || 0);
+  myAv.speed = Math.hypot(player.mvx || 0, player.mvz || 0); myAv.vel = [player.mvx || 0, player.mvz || 0];
   if (input.fire) myAv.shootT = 0.3;
   myAv.update(dt);
   myAv.root.position.set(player.pos.x, player.pos.y, player.pos.z); myAv.root.rotation.y = player.yaw;
@@ -2067,14 +2111,15 @@ function updatePlayer(dt) {
     camera.position.copy(_tp2);
   }
   updateMyAvatar(dt, tpp);
-  if (!tpp) updateFpArms(dt);
+  if (!tpp) updateFpArms(dt); else if (fpRig) fpRig.root.visible = false;
   const targetFov = player.ads ? w.def.zoom * S.fov / 75 * (player.att?.scope && w.def.cat !== 'sniper' ? 0.8 : 1) : S.fov;
   if (Math.abs(camera.fov - targetFov) > 0.1) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix(); }
   if (player.moving && player.onGround && !myVeh) bobT += dt * (sprint ? 13 : 9);
   vmKick = Math.max(0, vmKick - dt * 9);
   const ads = player.ads ? 1 : 0;
-  vmAds += (ads - vmAds) * Math.min(1, dt * 12); const A = vmAds, sgY = (vm.userData.sightY ?? 0.04) * 0.8, sgZ = (vm.userData.sightZ ?? 0) * 0.8; // slide the sights to the screen centre
-  vm.position.set((0.17 + Math.sin(bobT) * 0.01) * (1 - A), (-0.16 + Math.abs(Math.cos(bobT)) * 0.008) * (1 - A) - sgY * A, -0.3 * (1 - A) + (-0.2 - sgZ) * A + vmKick * 0.05 * (1 - A * 0.6));
+  vmAds += (ads - vmAds) * Math.min(1, dt * 12); { const d = $('adsDot'); if (d) d.style.opacity = vm.visible && vm.userData.adsDot && vmAds > 0.9 ? 0.9 : 0; }
+  const A = vmAds, sgY = (vm.userData.sightY ?? 0.04) * 0.8, sgZ = (vm.userData.sightZ ?? 0) * 0.8; // slide the sights to the screen centre
+  vm.position.set((0.17 + Math.sin(bobT) * 0.01) * (1 - A), (-0.16 + Math.abs(Math.cos(bobT)) * 0.008) * (1 - A) - sgY * A, -0.3 * (1 - A) + (-(vm.userData.adsDist ?? 0.2) - sgZ) * A + vmKick * 0.05 * (1 - A * 0.6));
   vm.rotation.x = vmKick * 0.12;
 }
 function spectateCamera(dt) {
@@ -2358,14 +2403,16 @@ function autoLayout() { // keeps every button on screen and apart on any phone s
   const fx = W - F / 2 - pad - 6, fy = H - F / 2 - pad - 4, R = F / 2 + u * 0.8, R2 = R + u * 1.2;
   const at = (deg, r) => [fx + Math.cos(deg * Math.PI / 180) * r, fy - Math.sin(deg * Math.PI / 180) * r];
   put('bFire', fx, fy, F);
-  put('bAim', ...at(186, R), u); put('bCrouch', ...at(140, R), u); put('bJump', ...at(94, R), u);
-  put('bReload', ...at(170, R2), u); put('bPower', ...at(133, R2), u * 1.05); put('bSwap', ...at(98, R2), u);
+  put('bAim', ...at(188, R), u); put('bCrouch', ...at(139, R), u); put('bJump', ...at(92, R), u);
+  put('bReload', ...at(165, R2), u * 0.9); put('bPower', ...at(118, R2), u * 0.9); $('bSwap').classList.add('gone');
   put('bUp', ...at(92, R), u * 1.1); put('bDown', ...at(180, R), u * 1.1); put('bHorn', ...at(137, R), u);
   // left: ADS fire above the stick, small utility row along the bottom
   const sz = clamp(H * 0.36, 110, 150);
   const f2 = F * 0.82; put('bFire2', 18 + sz / 2, H - sz - 16 - f2 / 2 - 8, f2);
   const s = u * 0.82, rowY = H - s / 2 - 30; let x = 18 + sz + 14 + s / 2;
-  for (const id of ['bHeal', 'bNade', 'bPing', 'bChat', 'bMic']) { const el = $(id); if (el && !el.classList.contains('hidden')) { put(id, x, rowY, s); x += s + 8; } }
+  for (const id of ['bHeal', 'bNade']) { put(id, x, rowY, s); x += s + 8; }
+  { const hb = $('hudBtns').getBoundingClientRect(), ts = hb.height > 0 ? hb.height : 30; let tx = (hb.width > 0 ? hb.right : 150) + 6 + ts / 2; const ty = hb.height > 0 ? hb.top + hb.height / 2 : 22;
+    for (const id of ['bPing', 'bChat', 'bMic']) { const el = $(id); if (el && !el.classList.contains('hidden')) { put(id, tx, ty, ts); el.classList.add('mini'); tx += ts + 6; } } }
   const bw = Math.min(240, W * 0.24), bl = Math.max(W / 2 - bw / 2, x - s / 2 + 6); Object.assign($('bars').style, { width: bw + 'px', left: bl + 'px', transform: 'none' });
   // context buttons near the centre-right, out of the thumbs' way
   put('bGrab', W * 0.64, H * 0.56, u * 1.05); put('bEnter', W * 0.64, H * 0.56 - u * 1.25, u * 1.05); put('bRevive', W * 0.64, H * 0.56 - u * 1.25, u * 1.05);
@@ -2377,7 +2424,7 @@ function autoLayout() { // keeps every button on screen and apart on any phone s
 }
 addEventListener('resize', () => { autoLayout(); applyTouch(); });
 addEventListener('orientationchange', () => setTimeout(() => { autoLayout(); applyTouch(); }, 300));
-$('weapon').addEventListener('click', () => startReload()); // tap the ammo counter to reload
+$('weapon').addEventListener('click', () => (isTouch ? cycleSlot() : startReload())); // phones: tap the weapon card to switch guns
 
 // ================================================================ settings hooks, touch layout, AUTO FIRE, landscape
 const settingsOpen = () => { const el = $('settings'); return !!el && !el.classList.contains('hidden'); };
@@ -2728,7 +2775,7 @@ requestAnimationFrame(frame);
 // test hook: open with ?debug
 if (location.search.includes('debug')) {
   window.__af = {
-    player, avatars, zone, input, loot, onMsg, VEH, npcs, keys, enterOrExit,
+    player, vm, camera, mkWeapon, buildVM, switchTo, avatars, zone, input, loot, onMsg, VEH, npcs, keys, enterOrExit,
     get match() { return localMatch; }, get myVeh() { return myVeh; }, get mySeat() { return mySeat; },
     step(seconds) { let t = performance.now(); for (let s = 0; s < seconds; s += 1 / 30) { t += 33; tick(1 / 30, t); } renderFrame(); },
     renderMs() { const s = performance.now(); for (let i = 0; i < 10; i++) renderFrame(); return (performance.now() - s) / 10; },

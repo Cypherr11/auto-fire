@@ -8,6 +8,7 @@ MAX_TEX, MAX_TRIS = 512, 9000
 FLIP_X = set()      # muzzle detection picked the wrong end
 FLIP_Y = {'dmr'}    # upside down
 SINGLE = {'cutlass'}  # file holds several variants: keep only the biggest one
+DROP = {'dmr': 'Cube.030'}  # loose parts to remove (the SVD's PSO scope sits a metre beside the rifle, rotated)
 args = sys.argv[sys.argv.index('--') + 1:]
 src, dst = os.path.abspath(args[0]), os.path.abspath(args[1])
 for extra in args[2:]:
@@ -21,6 +22,9 @@ for fn in sorted(os.listdir(src)):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=os.path.join(src, fn))
     meshes = [o for o in bpy.data.objects if o.type == 'MESH' and not o.name.startswith('Icosphere') and len(o.data.polygons) > 0]  # skip importer bone helpers
+    if name in DROP:
+        for o in [m for m in meshes if m.name.startswith(DROP[name])]: bpy.data.objects.remove(o, do_unlink=True)
+        meshes = [m for m in bpy.data.objects if m.type == 'MESH' and not m.name.startswith('Icosphere') and len(m.data.polygons) > 0]
     for o in bpy.data.objects: o.select_set(o in meshes)
     if name in SINGLE:
         keep = max(meshes, key=lambda m: len(m.data.polygons))

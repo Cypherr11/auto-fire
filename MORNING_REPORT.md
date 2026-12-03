@@ -250,3 +250,9 @@ None of tonight's pushes went live. https://autofire-naija.onrender.com still se
 - **Real guns:** 14 Sketchfab CC-BY models (credits in `web/models/CREDITS.txt`), converted with `tools/convert_guns.py`: muzzle -X, up +Y, 512 px textures. They appear in first person, in other players' hands and as loot.
 - **First-person hands:** your soldier's real arms are attached to the camera and reach the gun with two-bone IK (right hand on the grip, left hand closed on the handguard), in hip-fire and ADS.
 - **Downloads:** raw files live in `assets_in/` (gitignored). The leftover `assets_in/anims/pistol/` holds an accidental copy of the owner's porcelain-tiles zip; the original is safe in Downloads. Delete the folder.
+
+## v1.4.1 — sights, Dragunov, CoD-style strafing, cleaner phone HUD
+- **Iron sights:** every real gun is tilted so its sight line is level, and the game finds the true top of the front post from the 3D model, so the sights sit exactly where your bullets go (rifle, M4, LMG, SMG, Uzi, shotguns, pistols, RPG checked). A tiny red dot marks the aim point once you're fully aimed in. Hands now show while aiming in third-person mode too.
+- **Dragunov:** loose scope parts removed from the model; it uses the sniper scope when aiming.
+- **Running sideways:** 8-way blended movement (forward/back/left/right × walk/run), all clips kept in step, so strafing and diagonals look like CoD instead of snapping between clips.
+- **Phone HUD:** swap button gone (tap the weapon card to swap), heal/grenade/⚡ only appear when usable, ping/chat moved to the top bar.

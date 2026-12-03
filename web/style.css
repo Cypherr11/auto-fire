@@ -51,6 +51,7 @@ button.ghost:hover { background: rgba(255,255,255,.14); }
 @keyframes fadein { from { opacity: 0; transform: translateX(-10px); } }
 #alt { position: absolute; left: 50%; top: 60px; transform: translateX(-50%); font-size: 18px; background: rgba(0,0,0,.45); padding: 6px 14px; border-radius: 10px; }
 
+#adsDot { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: #ff3b2f; box-shadow: 0 0 3px #ff3b2f, 0 0 1px #000; opacity: 0; pointer-events: none; transition: opacity .08s; }
 #crosshair { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
 #crosshair i { position: absolute; background: #fff; box-shadow: 0 0 2px #000; }
 #crosshair i:nth-child(1) { width: 2px; height: 8px; left: -1px; top: -14px; }
@@ -454,3 +455,9 @@ body.touch #weapon { pointer-events: auto; cursor: pointer; }
 .board { max-height: 50vh; overflow-y: auto; }
 #killcam { position: absolute; left: 50%; top: 14%; transform: translateX(-50%); z-index: 16; padding: 8px 16px; border-radius: 10px; background: rgba(193,18,31,.8); color: #fff; font-weight: 900; letter-spacing: 1px; font-size: 14px; white-space: nowrap; }
 #viewBtn { font-size: 11px !important; font-weight: 900; letter-spacing: .5px; }
+
+/* decluttered touch HUD: buttons you can't use right now get out of the way */
+#touch .tb.gone { display: none !important; }
+#touch .tb.mini { font-size: 13px; border-radius: 9px; }
+body.touch #weapon { pointer-events: auto; cursor: pointer; }
+body.touch #weapon::after { content: '⇄ tap to swap'; display: block; font-size: 9px; opacity: .55; text-align: right; letter-spacing: .5px; }
