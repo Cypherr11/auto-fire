@@ -61,7 +61,27 @@ export const PASS = Array.from({ length: 30 }, (_, i) => {
   return { tier: t, xp: t * 400, type: R[0], name: R[1], value: R[2] };
 });
 export const LADDER = ['uzi', 'smg', 'dbarrel', 'shotgun', 'm4', 'rifle', 'lmg', 'dmr', 'sniper', 'deagle', 'pistol', 'knife']; // Gun Game order
-export const THROWABLES = { frag: { name: 'Frag grenade', icon: '💣', fuse: 1.6, dmg: 100, r: 6.5 }, molotov: { name: 'Molotov (Ogogoro bottle)', icon: '🔥', fuse: 0.9, dps: 20, r: 3.8, burn: 5 } };
+export const THROWABLES = { frag: { name: 'Frag grenade', icon: '💣', fuse: 3.2, dmg: 100, r: 6.5 }, molotov: { name: 'Molotov (Ogogoro bottle)', icon: '🔥', fuse: 4, dps: 20, r: 3.8, burn: 5, impact: true } };
+export const THROW_SPEED = 17;
+// Grenade flight: gravity, bounces off the ground and walls, rolls to a stop. Same on server and phones.
+// Returns points every 1/30 s until 'time' runs out (or the first hit, for impact grenades).
+export function throwPath(p, v, time, impact = false) {
+  const dt = 1 / 30, pts = [[p.x, p.y, p.z]]; let x = p.x, y = p.y, z = p.z, vx = v.x, vy = v.y, vz = v.z;
+  for (let t = 0; t < time; t += dt) {
+    vy -= 20 * dt;
+    let nx = x + vx * dt, ny = y + vy * dt, nz = z + vz * dt;
+    const q = { x: nx, y: ny, z: nz }; pushOut(q, 0.12);
+    if (Math.abs(q.x - nx) + Math.abs(q.z - nz) > 1e-4) { if (impact) { pts.push([q.x, ny, q.z]); return pts; } vx *= -0.4; vz *= -0.4; nx = q.x; nz = q.z; } // wall bounce
+    const g = groundHeight(nx, nz, y + 0.3, 0.1);
+    if (ny <= g + 0.08) { // ground: bounce + roll
+      ny = g + 0.08;
+      if (impact) { pts.push([nx, ny, nz]); return pts; }
+      vy = Math.abs(vy) > 2 ? -vy * 0.35 : 0; vx *= 0.72; vz *= 0.72;
+    }
+    x = nx; y = ny; z = nz; pts.push([x, y, z]);
+  }
+  return pts;
+}
 // outfits unlocked by account level (uniform colour)
 export const OUTFITS = [
   { name: 'Standard', lvl: 1, tint: 0xffffff }, { name: 'Ankara Green', lvl: 2, tint: 0x9fe0a0 }, { name: 'Lagos Night', lvl: 3, tint: 0x4a4a4a },

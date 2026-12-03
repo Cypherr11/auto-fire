@@ -13,7 +13,7 @@ const DIR = path.dirname(fileURLToPath(import.meta.url));
 const WEB = path.join(DIR, 'web'), SHARED = path.join(DIR, 'shared');
 const PORT = process.env.PORT || 8080;
 const TICK_HZ = 15;
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.glb': 'model/gltf-binary', '.ico': 'image/x-icon' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.glb': 'model/gltf-binary', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon' };
 
 // ---------------------------------------------------------------- website
 const started = Date.now();
@@ -33,7 +33,7 @@ const server = http.createServer((req, res) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
     const ext = path.extname(file);
     // 3D models rarely change: let phones keep them (saves data). Code + pages always revalidate.
-    const cache = ext === '.glb' ? 'public, max-age=604800' : 'no-cache';
+    const cache = ext === '.glb' || ext === '.jpg' ? 'public, max-age=604800' : 'no-cache';
     res.writeHead(200, { 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': cache });
     res.end(data);
   });

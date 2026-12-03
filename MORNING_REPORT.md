@@ -221,3 +221,20 @@ None of tonight's pushes went live. https://autofire-naija.onrender.com still se
 - **Graphics auto-tune:** on the first visit the game measures FPS in the menu and picks Low/Medium if the device is slow.
 - **Bug fix:** grenades and Molotovs lying on the ground were invisible (missing loot colour).
 - **Third-person view (TPP):** toggle with the **TPP/FPP** button (top-left), the **Y** key, or Settings → Graphics. The camera sits over your shoulder and shows your own character, and it won't pass through walls. Aiming (ADS) switches to first person, like CoD Mobile.
+
+## v1.3 (3 Dec) — realism pass, part 1
+- **Backwards characters fixed:** the low-poly models and the second (female) operator were authored facing +Z, so third-person and other players looked backwards. They now face forward.
+- **Full human characters on every graphics preset**, phones included.
+- **Iron-sight ADS:** rear notch + front post (red dot with a scope). The gun slides to screen centre when aiming and the crosshair hides.
+- **Photo-real textures** (CC0 from Poly Haven, resized to 512 px with Blender, 490 KB total): plaster, red-brick and concrete walls; the ground blends grass, sand and asphalt in a shader.
+  Files: `web/textures/*.jpg` (grey_plaster_02, red_brick, brushed_concrete, clay_roof_tiles, corrugated_iron, asphalt_02, forrest_ground_01, coast_sand_01), all CC0, polyhaven.com.
+- **Real grenade physics** (shared server/client `throwPath`):
+  - Hold to aim, with a dashed arc and landing ring; release to throw.
+  - Grenades arc, bounce off ground and walls, and roll.
+  - Frags can be cooked (3.2 s fuse; held too long and they explode in your hand). Molotovs smash on impact.
+- **Feel:**
+  - Touch-look acceleration plus aim slowdown on enemies.
+  - Phones sprint only when the stick is pushed forward; less air control.
+  - Smoothed camera on steps and slopes.
+  - Slightly larger hitboxes; loot pickup radius 2.3 m.
+- **Next:** realistic soldiers, guns and FP arms from the owner's downloads (see ASSETS_TODO.md).

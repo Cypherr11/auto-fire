@@ -12,7 +12,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { CLASSES, CKEYS, WEAPON_CATS, ABOKI_SPOTS, SHOP, THROWABLES, OUTFITS, PASS, ATTACH } from '/shared/world.js';
 import { terrainH, onRoad } from '/shared/world.js';
-import { lineOfSight } from '/shared/world.js';
+import { lineOfSight, throwPath, THROW_SPEED } from '/shared/world.js';
 import { HALF, WORLD, WEAPONS, WKEYS, ZONE_PHASES, CANOPY, LOCATIONS, NPC_SPOTS, VEHICLES, VKEYS, clamp, groundHeight, pushOut, locationAt, isWater, waterLevel, seatPos } from '/shared/world.js';
 import { Match, MODES } from '/shared/sim.js';
 import { Voice } from './voice.js';
@@ -162,6 +162,9 @@ function facade(style) {
   });
 }
 const FACADES = [0, 1, 2, 3].map(facade);
+const texLoader = new THREE.TextureLoader();
+const PHOTO = (name, rep = 1) => { const t = texLoader.load(`/textures/${name}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = HQ ? 8 : 2; t.repeat.set(rep, rep); return t; };
+const TX = { plaster: PHOTO('grey_plaster_02'), brick: PHOTO('red_brick'), concrete: PHOTO('brushed_concrete'), roof: PHOTO('clay_roof_tiles'), iron: PHOTO('corrugated_iron'), asphalt: PHOTO('asphalt_02'), grass: PHOTO('forrest_ground_01'), sand: PHOTO('coast_sand_01') };
 const groundTex = canvasTex(256, 256, (x) => {
   x.fillStyle = '#b5693d'; x.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 2500; i++) { const v = Math.random(); x.fillStyle = v < 0.5 ? `rgba(120,60,30,${Math.random() * 0.35})` : `rgba(220,150,100,${Math.random() * 0.25})`; x.fillRect(Math.random() * 256, Math.random() * 256, 3, 3); }
@@ -289,19 +292,28 @@ const worldMeshes = [];
 { // terrain: hills + valleys, grass / sand / asphalt painted with vertex colours
   const size = HALF * 2 + 90, seg = HQ ? 200 : 140;
   const tg = new THREE.PlaneGeometry(size, size, seg, seg); tg.rotateX(-Math.PI / 2);
-  const pos = tg.attributes.position, cols = new Float32Array(pos.count * 3), c = new THREE.Color();
+  const pos = tg.attributes.position, cols = new Float32Array(pos.count * 3), c = new THREE.Color(), tw = new Float32Array(pos.count * 3);
   const grass = [new THREE.Color(0x5d8f3a), new THREE.Color(0x77984a), new THREE.Color(0x4e7a33)], sand = new THREE.Color(0xd9c08c), road = new THREE.Color(0x3b3b3e), dirt = new THREE.Color(0x9a7b54);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i), y = terrainH(x, z);
     pos.setY(i, y);
     const e = Math.max(Math.abs(x), Math.abs(z)), n = Math.sin(x * 0.31) * Math.cos(z * 0.27) * 0.5 + 0.5;
-    if (onRoad(x, z)) c.copy(road).offsetHSL(0, 0, (n - 0.5) * 0.04);
-    else if (e > HALF - 14 || y < 0.5) c.copy(sand).lerp(dirt, n * 0.25);
-    else { c.copy(grass[0]).lerp(grass[1], n).lerp(grass[2], clamp((y - 8) / 14, 0, 0.8)); if (onRoad(x, z, 1.5)) c.lerp(dirt, 0.6); }
+    const isRoad = onRoad(x, z), beach = e > HALF - 14 || y < 0.5;
+    tw[i * 3] = isRoad || beach ? 0 : 1; tw[i * 3 + 1] = beach && !isRoad ? 1 : 0; tw[i * 3 + 2] = isRoad ? 1 : 0;
+    if (!isRoad && !beach && onRoad(x, z, 1.5)) { tw[i * 3] = 0.4; tw[i * 3 + 1] = 0.6; } // dusty road edge
+    const v = 0.88 + n * 0.2; c.setRGB(v, v * (beach || isRoad ? 1 : 1.02), v * (beach || isRoad ? 1 : 0.95));
+    if (!isRoad && !beach) c.multiplyScalar(1 - clamp((y - 10) / 30, 0, 0.18)); // hilltops a little darker
     cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
   }
-  tg.setAttribute('color', new THREE.BufferAttribute(cols, 3)); tg.computeVertexNormals();
-  const tm = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
+  tg.setAttribute('color', new THREE.BufferAttribute(cols, 3)); tg.setAttribute('tw', new THREE.BufferAttribute(tw, 3)); tg.computeVertexNormals();
+  const tmat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+  tmat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { tGrass: { value: TX.grass }, tSand: { value: TX.sand }, tRoad: { value: TX.asphalt } });
+    sh.vertexShader = 'attribute vec3 tw;\nvarying vec3 vTw;\nvarying vec2 vTUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvTw = tw; vTUv = position.xz / 6.0;');
+    sh.fragmentShader = 'uniform sampler2D tGrass;\nuniform sampler2D tSand;\nuniform sampler2D tRoad;\nvarying vec3 vTw;\nvarying vec2 vTUv;\n' + sh.fragmentShader.replace('#include <map_fragment>',
+      'vec3 tg_ = texture2D(tGrass, vTUv).rgb, ts_ = texture2D(tSand, vTUv * 0.8).rgb, tr_ = texture2D(tRoad, vTUv * 0.7).rgb;\nvec3 far_ = texture2D(tGrass, vTUv * 0.11).rgb; tg_ = mix(tg_, far_, 0.35);\ndiffuseColor.rgb *= (tg_ * vTw.x + ts_ * vTw.y + tr_ * vTw.z) * 1.35;');
+  };
+  const tm = new THREE.Mesh(tg, tmat);
   tm.receiveShadow = HQ; scene.add(tm); worldMeshes.push(tm);
 }
 function addWorldMesh(geos, mat, shadows = true) {
@@ -310,7 +322,9 @@ function addWorldMesh(geos, mat, shadows = true) {
   m.castShadow = shadows && HQ; m.receiveShadow = HQ;
   scene.add(m); worldMeshes.push(m);
 }
-lists.build.forEach((geos, i) => addWorldMesh(geos, new THREE.MeshStandardMaterial({ vertexColors: true, map: FACADES[i], roughness: i === 3 ? 0.35 : 0.85, metalness: i === 3 ? 0.3 : 0 })));
+lists.build.forEach((geos, i) => addWorldMesh(geos, new THREE.MeshStandardMaterial(i === 3
+  ? { vertexColors: true, map: FACADES[i], roughness: 0.35, metalness: 0.3 }
+  : { vertexColors: i !== 1, map: [TX.plaster, TX.brick, TX.concrete][i], roughness: 0.9 })));
 addWorldMesh(lists.plain, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }));
 addWorldMesh(lists.glass, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.1, metalness: 0.6 }));
 addWorldMesh(lists.lamp, new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0xfff0c0, emissiveIntensity: 1.2 }), false);
@@ -474,7 +488,7 @@ function aimBone(bone, child, dir) { // rotate a bone so its child sits in world
   _bq.setFromUnitVectors(_bb, dir); bone.getWorldQuaternion(_bq2); _bq.multiply(_bq2);
   bone.parent.getWorldQuaternion(_bq3); bone.quaternion.copy(_bq3.invert().multiply(_bq)); bone.updateMatrixWorld(true);
 }
-const HB_BODY = new THREE.BoxGeometry(0.6, 1.35, 0.45), HB_HEAD = new THREE.SphereGeometry(0.22, 8, 6);
+const HB_BODY = new THREE.BoxGeometry(0.72, 1.45, 0.55), HB_HEAD = new THREE.SphereGeometry(0.25, 8, 6); // a little generous, like mobile shooters
 class Avatar {
   constructor(id, name, human) {
     this.id = id; this.name = name; this.human = human; this.alive = true; this.landed = false; this.deadT = 0; this.seen = false;
@@ -489,7 +503,7 @@ class Avatar {
   buildModel(v) {
     const base = MODELS.chars[v % MODELS.chars.length];
     const model = cloneSkinned(base.scene);
-    model.scale.setScalar(base.scale);
+    model.scale.setScalar(base.scale); model.rotation.y = Math.PI; // these models are authored facing +Z; the game faces -Z
     const skin = SKIN[(v >> 2) % SKIN.length], outfit = OUTFIT[(v >> 3) % OUTFIT.length], pants = TROUSER[(v >> 5) % TROUSER.length];
     const cache = new Map();
     const remap = (m) => {
@@ -525,7 +539,7 @@ class Avatar {
   buildHuman(v) { // realistic rigged soldier (three.js example model), uniform tinted per avatar
     const alt = !!MODELS.human2 && this.id % 2 === 1;
     const model = cloneSkinned(alt ? MODELS.human2.scene : MODELS.human.scene);
-    if (alt) { model.scale.multiplyScalar(MODELS.human2.scale); this.alt = true; }
+    if (alt) { model.scale.multiplyScalar(MODELS.human2.scale); model.rotation.y = Math.PI; this.alt = true; } // she faces +Z
     const tint = HUMAN_TINT[v % HUMAN_TINT.length];
     const cache = new Map();
     model.traverse((o) => {
@@ -1536,8 +1550,8 @@ addEventListener('keydown', (e) => {
   if (e.code === K.crouch && !e.repeat) crouch();
   if (e.code === K.prone && !e.repeat) prone();
   if (e.code === K.shop && !e.repeat) openShop();
-  if (e.code === K.frag && !e.repeat) throwNade('frag');
-  if (e.code === K.molotov && !e.repeat) throwNade('molotov');
+  if (e.code === K.frag && !e.repeat) nadeStart('frag');
+  if (e.code === K.molotov && !e.repeat) nadeStart('molotov');
   if (e.code === K.power && !e.repeat) usePower();
   if (e.code === K.revive && !e.repeat) startRevive();
   if (e.code === K.talk && !e.repeat) talk(true);
@@ -1559,6 +1573,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => {
   keys[e.code] = false;
+  if ((e.code === K.frag || e.code === K.molotov) && nadeHold) nadeRelease();
   if (e.code === K.grab) plantHold(false);
   if (e.code === K.revive) stopRevive();
   if (e.code === K.talk) talk(false);
@@ -1606,7 +1621,7 @@ function syncAds() { player.ads = tState.adsToggle || tState.adsIds.size > 0; $(
 const stick = $('stick'), knob = $('knob'), touchEl = $('touch');
 touchEl.addEventListener('touchstart', (e) => {
   if (touchEl.classList.contains('editing')) return;
-  e.preventDefault(); initAudio();
+  e.preventDefault(); initAudio(); tState.touched = true;
   for (const t of e.changedTouches) {
     const btn = t.target.closest && t.target.closest('[data-act]');
     if (btn) {
@@ -1631,7 +1646,7 @@ touchEl.addEventListener('touchstart', (e) => {
       else if (act === 'crouch') { tState.holds.set(t.identifier, act); tState.crouchHold = setTimeout(() => { tState.crouchHold = null; prone(); }, 420); }
       else if (act === 'prone') prone();
       else if (act === 'shop') openShop();
-      else if (act === 'nade') throwNade(player.nades?.frag ? 'frag' : 'molotov');
+      else if (act === 'nade') { nadeStart(player.nades?.frag ? 'frag' : 'molotov'); tState.holds.set(t.identifier, act); tState.lookIds.set(t.identifier, { x: t.clientX, y: t.clientY }); } // drag to aim, lift to throw
       continue;
     }
     if (t.clientX < innerWidth * 0.42 && tState.moveId === null) {
@@ -1652,7 +1667,8 @@ touchEl.addEventListener('touchmove', (e) => {
       stick.classList.toggle('sprint', m > 0.95);
     } else if (tState.lookIds.has(t.identifier)) {
       const l = tState.lookIds.get(t.identifier);
-      look(t.clientX - l.x, t.clientY - l.y, 0.0055 * S.tSens); l.x = t.clientX; l.y = t.clientY;
+      const ddx = t.clientX - l.x, ddy = t.clientY - l.y, sp = Math.hypot(ddx, ddy); // faster swipes turn further; slow down on an enemy (aim friction)
+      look(ddx, ddy, 0.0052 * S.tSens * (1 + Math.min(1.2, sp / 22) * 0.55) * (S.aimAssist && assistTarget ? 0.62 : 1)); l.x = t.clientX; l.y = t.clientY;
     }
   }
 }, { passive: false });
@@ -1664,7 +1680,7 @@ function touchEnd(e) {
     if (tState.adsIds.delete(t.identifier)) syncAds();
     if (tState.holds.has(t.identifier)) {
       const act = tState.holds.get(t.identifier); tState.holds.delete(t.identifier);
-      if (act === 'revive') stopRevive(); else if (act === 'mic') talk(false); else if (act === 'plant') plantHold(false); else if (act === 'crouch') { if (tState.crouchHold) { clearTimeout(tState.crouchHold); tState.crouchHold = null; crouch(); } } else input[act] = false;
+      if (act === 'revive') stopRevive(); else if (act === 'mic') talk(false); else if (act === 'plant') plantHold(false); else if (act === 'nade') nadeRelease(); else if (act === 'crouch') { if (tState.crouchHold) { clearTimeout(tState.crouchHold); tState.crouchHold = null; crouch(); } } else input[act] = false;
     }
   }
 }
@@ -1716,7 +1732,7 @@ function dmgNumber(point, amount, head) {
   el.style.left = (_b.x * 0.5 + 0.5) * innerWidth + 'px'; el.style.top = (-_b.y * 0.5 + 0.5) * innerHeight + 'px';
   document.body.appendChild(el); setTimeout(() => el.remove(), 650);
 }
-const buzz = (ms) => { if (S.haptics && isTouch && navigator.vibrate) navigator.vibrate(ms); };
+const buzz = (ms) => { if (S.haptics && isTouch && navigator.vibrate && tState.touched) navigator.vibrate(ms); };
 function fire(w) {
   const def = w.def;
   if (def.melee) { // swing: short ray straight ahead
@@ -1786,7 +1802,7 @@ function playerPickups() {
   const now = performance.now();
   for (const it of loot.values()) {
     const d = Math.hypot(it.pos.x - player.pos.x, it.pos.z - player.pos.z);
-    if (d > 1.6 || Math.abs(it.pos.y - player.pos.y) > 2 || now - it.pending < 800) continue;
+    if (d > 2.3 || Math.abs(it.pos.y - player.pos.y) > 2 || now - it.pending < 800) continue;
     const t = it.type;
     let want = false;
     if (WEAPONS[t]) {
@@ -1806,7 +1822,7 @@ function playerPickups() {
   $('bGrab').classList.toggle('hidden', !nearWeapon);
 }
 
-let camH = 1.6, myAv = null, vmAds = 0;
+let camH = 1.6, myAv = null, vmAds = 0, camY = 0;
 const _tp = new THREE.Vector3(), _tp2 = new THREE.Vector3(), _tp3 = new THREE.Vector3();
 function updateMyAvatar(dt, show) { // your own character, only drawn in third person
   if (!show) { if (myAv) myAv.root.visible = false; return; }
@@ -1842,7 +1858,7 @@ function updatePlayer(dt) {
   if (keys.KeyD || keys.ArrowRight) ix += 1; if (keys.KeyA || keys.ArrowLeft) ix -= 1;
   ix += touchMove.x; iz -= touchMove.y;
   const il = Math.hypot(ix, iz); if (il > 1) { ix /= il; iz /= il; }
-  const sprint = keys.ShiftLeft || keys.ShiftRight || Math.hypot(touchMove.x, touchMove.y) > 0.92;
+  const sprint = keys.ShiftLeft || keys.ShiftRight || (Math.hypot(touchMove.x, touchMove.y) > 0.92 && -touchMove.y > 0.55); // phones: sprint = push the stick forward to the edge
   const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
   const dx = -sy * iz + cy * ix, dz = -cy * iz - sy * ix;
   const w = player.slots[player.cur];
@@ -1876,7 +1892,7 @@ function updatePlayer(dt) {
     if (reviveTarget && player.moving) stopRevive();
     if (player.slideT > 0) { player.pos.x += player.slideDx * speed * dt; player.pos.z += player.slideDz * speed * dt; }
     else {
-      const a = Math.min(1, dt * (il > 0.05 ? 11 : 15)); // ease in / out
+      const a = Math.min(1, dt * (!player.onGround ? 3 : il > 0.05 ? 11 : 15)); // ease in / out; little steering in mid-air
       player.mvx = (player.mvx || 0) + (dx * speed - (player.mvx || 0)) * a; player.mvz = (player.mvz || 0) + (dz * speed - (player.mvz || 0)) * a;
       player.pos.x += player.mvx * dt; player.pos.z += player.mvz * dt;
     }
@@ -1929,7 +1945,9 @@ function updatePlayer(dt) {
     return;
   }
   camH += ((player.slideT > 0 || player.stance === 1 ? 1.0 : player.stance === 2 ? 0.4 : 1.6) - camH) * Math.min(1, dt * 12);
-  camera.position.set(player.pos.x, player.pos.y + (myVeh ? 0.7 : player.downed ? 0.45 : camH), player.pos.z);
+  const camT = player.pos.y + (myVeh ? 0.7 : player.downed ? 0.45 : camH);
+  camY = Math.abs(camT - camY) > 2.5 || myVeh ? camT : camY + (camT - camY) * Math.min(1, dt * 18); // smooth over steps and slopes
+  camera.position.set(player.pos.x, camY, player.pos.z);
   camera.rotation.set(player.pitch + (player.pw & 4 ? Math.sin(performance.now() / 180) * 0.08 : 0), player.yaw + (player.pw & 4 ? Math.sin(performance.now() / 260) * 0.12 : 0), player.pw & 4 ? Math.sin(performance.now() / 300) * 0.25 : 0);
   const tpp = S.tpp && !player.ads && !myVeh && player.alive;
   if (tpp) vm.visible = false;
@@ -2417,19 +2435,51 @@ function showPing(m) {
 }
 
 // ================================================================ grenades + molotovs
-function throwNade(k) {
-  if (!net || state !== 'playing' || !player.alive || player.downed || myVeh || !player.landed) return;
+// Hold = aim (arc preview) and cook the frag; release = throw. Frags explode 3.2 s after the pin is pulled.
+let nadeHold = null; // { k, t0 }
+const arcLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.4, gapSize: 0.25, transparent: true, opacity: 0.85, depthTest: false }));
+arcLine.renderOrder = 997; arcLine.frustumCulled = false; arcLine.visible = false; scene.add(arcLine);
+const landRing = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.75, 24), new THREE.MeshBasicMaterial({ color: 0xff5040, transparent: true, opacity: 0.8, depthTest: false, side: THREE.DoubleSide }));
+landRing.rotation.x = -Math.PI / 2; landRing.renderOrder = 998; landRing.visible = false; scene.add(landRing);
+function nadeStart(k) {
+  if (!net || state !== 'playing' || !player.alive || player.downed || myVeh || !player.landed || nadeHold) return;
   if (!(player.nades?.[k] > 0)) { toast(`No ${THROWABLES[k].name} — find or buy one`, 'red', 1); sfx('empty'); return; }
-  camera.getWorldDirection(_dir); raycaster.set(camera.position, _dir); raycaster.far = 35;
-  const hit = raycaster.intersectObjects(worldMeshes, false)[0];
-  const p = hit ? hit.point : camera.position.clone().addScaledVector(_dir, 25);
-  player.nades[k]--; net.send({ t: 'throw', k, x: r2(p.x), y: r2(p.y), z: r2(p.z) }); sfx('whoosh');
+  nadeHold = { k, t0: performance.now() }; if (k === 'frag') beep(1400, 0.05, 0.12, 'square'); // pin pulled
 }
+function nadeAim() { // direction + start point like the server uses
+  camera.getWorldDirection(_dir);
+  const p0 = { x: player.pos.x - Math.sin(player.yaw) * 0.4, y: player.pos.y + 1.55, z: player.pos.z - Math.cos(player.yaw) * 0.4 };
+  return { p0, d: { x: _dir.x, y: _dir.y, z: _dir.z }, v: { x: _dir.x * THROW_SPEED, y: _dir.y * THROW_SPEED + 3.5, z: _dir.z * THROW_SPEED } };
+}
+function updateNadePreview() {
+  if (!nadeHold) { arcLine.visible = landRing.visible = false; return; }
+  const T = THROWABLES[nadeHold.k], cook = (performance.now() - nadeHold.t0) / 1000;
+  if (nadeHold.k === 'frag' && cook >= T.fuse) { toast('💥 You held it too long!', 'red', 1.5); return nadeRelease(); } // cooked in hand
+  const a = nadeAim(), pts = throwPath(a.p0, a.v, nadeHold.k === 'frag' ? Math.max(0.3, T.fuse - cook) : 3, !!T.impact);
+  arcLine.geometry.dispose(); arcLine.geometry = new THREE.BufferGeometry().setFromPoints(pts.filter((_, i) => i % 2 === 0).map((p) => new THREE.Vector3(p[0], p[1], p[2]))); arcLine.computeLineDistances(); arcLine.visible = true;
+  const e = pts[pts.length - 1]; landRing.position.set(e[0], e[1] + 0.05, e[2]); landRing.visible = true;
+  if (nadeHold.k === 'frag') { const left = T.fuse - cook; landRing.material.color.setHex(left < 1 ? 0xff2020 : 0xffb040); }
+}
+function nadeRelease() {
+  if (!nadeHold) return;
+  const k = nadeHold.k, cook = (performance.now() - nadeHold.t0) / 1000; nadeHold = null; arcLine.visible = landRing.visible = false;
+  if (!(player.nades?.[k] > 0) || !player.alive) return;
+  const a = nadeAim(); player.nades[k]--;
+  net.send({ t: 'throw', k, dx: r2(a.d.x), dy: r2(a.d.y), dz: r2(a.d.z), cook: r2(cook) }); sfx('whoosh'); vmKick = 1.4;
+}
+function throwNade(k) { nadeStart(k); nadeRelease(); } // instant throw (old behaviour, used by quick taps elsewhere)
 const nadeGeo = new THREE.SphereGeometry(0.14, 8, 6);
-function throwArc(m) { // little grenade / bottle flying in an arc
-  const mesh = new THREE.Mesh(nadeGeo, std(m.n === 'frag' ? 0x3b4a2a : 0x6b8f3a)); scene.add(mesh);
-  const a = new THREE.Vector3().fromArray(m.f), b = new THREE.Vector3().fromArray(m.to), t0 = performance.now(), T = Math.min(m.dur, 1) * 1000;
-  const step = () => { const k = Math.min(1, (performance.now() - t0) / T); mesh.position.lerpVectors(a, b, k); mesh.position.y += Math.sin(k * Math.PI) * 4; if (k < 1) requestAnimationFrame(step); else setTimeout(() => scene.remove(mesh), Math.max(0, m.dur * 1000 - T)); };
+function throwArc(m) { // the grenade follows the exact same physics path as on the server (bounces + rolls)
+  const mesh = new THREE.Mesh(nadeGeo, std(m.n === 'frag' ? 0x3b4a2a : 0x6b8f3a)); mesh.castShadow = HQ; scene.add(mesh);
+  if (!m.p) { scene.remove(mesh); return; }
+  const pts = throwPath({ x: m.p[0], y: m.p[1], z: m.p[2] }, { x: m.v[0], y: m.v[1], z: m.v[2] }, m.dur, !!m.imp), t0 = performance.now();
+  let lastBounce = -1;
+  const step = () => {
+    const i = Math.min(pts.length - 1, Math.floor((performance.now() - t0) / 1000 * 30)), p = pts[i];
+    mesh.position.set(p[0], p[1], p[2]); mesh.rotation.x += 0.3; mesh.rotation.z += 0.2;
+    if (i > 0 && pts[i - 1][1] > p[1] && i + 1 < pts.length && pts[i + 1][1] > p[1] && i !== lastBounce) { lastBounce = i; if (Math.hypot(p[0] - camera.position.x, p[2] - camera.position.z) < 30) beep(220, 0.03, 0.08, 'triangle'); } // clink
+    if (i < pts.length - 1) requestAnimationFrame(step); else setTimeout(() => scene.remove(mesh), 80);
+  };
   step();
 }
 function burnFx(x, y, z, d) { let n = 0; const iv = setInterval(() => { for (let i = 0; i < 3; i++) puff(new THREE.Vector3(x + rnd(-3, 3), y + rnd(0.1, 1.2), z + rnd(-3, 3)), pick([0xff7b00, 0xffb703, 0xe63946]), 1.4); if (++n > d * 7) clearInterval(iv); }, 140); }
@@ -2530,7 +2580,7 @@ function frame(now) {
 }
 function tick(dt, now, paused = false) {
   const t = now / 1000;
-  autoFire(dt); aimAssist(dt); if (state === 'playing') updatePlant(dt);
+  autoFire(dt); aimAssist(dt); updateNadePreview(); if (state === 'playing') updatePlant(dt);
   if (state === 'playing' || state === 'over') {
     if (mode === 'local' && !paused && localMatch.state === 'playing') {
       localAcc += dt;

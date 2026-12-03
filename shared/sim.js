@@ -3,7 +3,7 @@
 // vehicles, bots and kills. Each human's game sends its own position + shots; the match checks them.
 import {
   WEAPONS, WKEYS, LOOT_PLAN, ZONE_PHASES, BOT_NAMES, MAX_PLAYERS, HALF, clamp, groundHeight, pushOut, lineOfSight, freeSpot,
-  VEHICLES, VKEYS, VEHICLE_SPAWNS, waterLevel, seatPos, CLASSES, CKEYS, ABOKI_SPOTS, SHOP, WORLD, LADDER, THROWABLES, OUTFITS, YARD, terrainH, ATTACH,
+  VEHICLES, VKEYS, VEHICLE_SPAWNS, waterLevel, seatPos, CLASSES, CKEYS, ABOKI_SPOTS, SHOP, WORLD, LADDER, THROWABLES, OUTFITS, YARD, terrainH, ATTACH, throwPath, THROW_SPEED,
 } from './world.js';
 
 const rnd = (a, b) => a + (b - a) * Math.random();
@@ -327,11 +327,15 @@ export class Match {
     const T = THROWABLES[m.k];
     if (!T || !e.landed || e.downed || e.vid || !e.nades || e.nades[m.k] <= 0 || this.time - (e.lastThrow || -9) < 0.8) return;
     e.nades[m.k]--; e.lastThrow = this.time;
-    let tx = num(m.x, e.pos.x), tz = num(m.z, e.pos.z);
-    const d = Math.hypot(tx - e.pos.x, tz - e.pos.z); if (d > 35) { tx = e.pos.x + (tx - e.pos.x) / d * 35; tz = e.pos.z + (tz - e.pos.z) / d * 35; }
-    const ty = groundHeight(tx, tz, clamp(num(m.y, e.pos.y) + 1, -1, 200));
-    (this.throws ||= []).push({ at: this.time + T.fuse, k: m.k, x: tx, y: ty, z: tz, by: e });
-    this.send(null, { t: 'fx', k: 'throw', id: e.id, n: m.k, f: [r2(e.pos.x), r2(e.pos.y + 1.6), r2(e.pos.z)], to: [r2(tx), r2(ty), r2(tz)], dur: T.fuse });
+    // direction from the thrower's aim; 'cook' = seconds the frag was held before throwing
+    let dx = num(m.dx, -Math.sin(e.yaw)), dy = num(m.dy, 0.2), dz = num(m.dz, -Math.cos(e.yaw)); const dl = Math.hypot(dx, dy, dz) || 1; dx /= dl; dy /= dl; dz /= dl;
+    const cook = T.impact ? 0 : clamp(num(m.cook, 0), 0, T.fuse), left = T.fuse - cook;
+    const p0 = { x: e.pos.x - Math.sin(e.yaw) * 0.4, y: e.pos.y + 1.55, z: e.pos.z - Math.cos(e.yaw) * 0.4 };
+    const v0 = { x: dx * THROW_SPEED, y: dy * THROW_SPEED + 3.5, z: dz * THROW_SPEED };
+    const pts = left <= 0.05 ? [[e.pos.x, e.pos.y + 1, e.pos.z]] : throwPath(p0, v0, left, !!T.impact);
+    const end = pts[pts.length - 1], tEnd = T.impact ? (pts.length - 1) / 30 : left;
+    (this.throws ||= []).push({ at: this.time + tEnd, k: m.k, x: end[0], y: end[1], z: end[2], by: e });
+    this.send(null, { t: 'fx', k: 'throw', id: e.id, n: m.k, p: [r2(p0.x), r2(p0.y), r2(p0.z)], v: [r2(v0.x), r2(v0.y), r2(v0.z)], dur: r2(tEnd), imp: T.impact ? 1 : 0 });
   }
   updateThrows(dt) {
     if (this.throws) for (let i = this.throws.length - 1; i >= 0; i--) {
